@@ -19,7 +19,8 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "test": "jest"
+    "test": "jest",
+    "test:sandbox": "jest --config ./test/jest-sandbox.json --runInBand"
   },
   "peerDependencies": {
     "@nestjs/common": "^11.0.0",
