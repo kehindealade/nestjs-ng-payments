@@ -2,7 +2,7 @@ import { request } from '../http';
 import { toKobo, toNaira } from '../money';
 import {
   Bank, ChargeAuthorizationInput, InitializedPayment, InitializePaymentInput, Payment, PaymentProvider,
-  PaymentStatus, Refund, RefundStatus, ResolvedAccount, TransactionQuery,
+  PaymentStatus, Refund, RefundStatus, ResolvedAccount, TransactionQuery, Transfer, TransferInput, TransferStatus,
 } from '../types';
 
 interface FlutterwaveTransaction {
@@ -28,6 +28,19 @@ const statuses: Record<string, PaymentStatus> = {
   successful: 'SUCCEEDED',
   failed: 'FAILED',
   pending: 'PENDING',
+};
+
+interface FlutterwaveTransfer {
+  id: number;
+  reference: string;
+  status: string;
+  amount: number;
+  currency: string;
+}
+
+const transferStatuses: Record<string, TransferStatus> = {
+  SUCCESSFUL: 'SUCCEEDED',
+  FAILED: 'FAILED',
 };
 
 const refundStatuses: Record<string, RefundStatus> = {
@@ -99,6 +112,19 @@ export class FlutterwaveProvider implements PaymentProvider {
     }
   }
 
+  async transfer(input: TransferInput & { currency: string }) {
+    const data = await this.call<FlutterwaveTransfer>('POST', '/transfers', {
+      account_bank: input.bankCode, account_number: input.accountNumber, amount: toNaira(input.amount),
+      narration: input.reason, currency: input.currency, reference: input.reference, debit_currency: input.currency,
+    });
+    return this.toTransfer(data);
+  }
+
+  async findTransfer(reference: string) {
+    const data = await this.call<FlutterwaveTransfer[]>('GET', `/transfers?${new URLSearchParams({ reference })}`);
+    return data.length ? this.toTransfer(data[0]) : null;
+  }
+
   async listBanks() {
     const data = await this.call<Array<{ name: string; code: string }>>('GET', '/banks/NG');
     return data.map((bank) => ({ name: bank.name, code: bank.code }) satisfies Bank);
@@ -109,6 +135,18 @@ export class FlutterwaveProvider implements PaymentProvider {
       account_number: accountNumber, account_bank: bankCode,
     });
     return { accountNumber: data.account_number, accountName: data.account_name, bankCode } satisfies ResolvedAccount;
+  }
+
+  private toTransfer(data: FlutterwaveTransfer) {
+    return {
+      provider: this.name,
+      reference: data.reference,
+      providerReference: String(data.id),
+      status: transferStatuses[data.status] ?? 'PENDING',
+      amount: toKobo(data.amount),
+      currency: data.currency,
+      raw: data,
+    } satisfies Transfer;
   }
 
   private toPayment(data: FlutterwaveTransaction) {

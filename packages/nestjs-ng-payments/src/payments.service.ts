@@ -3,9 +3,10 @@ import { randomUUID } from 'crypto';
 import { PAYMENTS_OPTIONS, PaymentsModuleOptions } from './payments.options';
 import { PaystackProvider } from './providers/paystack.provider';
 import { FlutterwaveProvider } from './providers/flutterwave.provider';
+import { PaymentsError } from './errors';
 import { assertKobo } from './money';
 import {
-  ChargeAuthorizationInput, InitializePaymentInput, PaymentProvider, ProviderName, TransactionQuery,
+  ChargeAuthorizationInput, InitializePaymentInput, PaymentProvider, ProviderName, TransactionQuery, TransferInput,
 } from './types';
 
 /** One API over every configured provider. Amounts in and out are kobo. */
@@ -13,9 +14,11 @@ import {
 export class PaymentsService {
   private readonly providers = new Map<ProviderName, PaymentProvider>();
   private readonly defaultProvider: ProviderName;
+  private readonly transferPollMs: number;
 
   constructor(@Inject(PAYMENTS_OPTIONS) options: PaymentsModuleOptions) {
     const timeoutMs = options.timeoutMs ?? 15000;
+    this.transferPollMs = options.transferPollMs ?? 2000;
     const live = process.env.NODE_ENV === 'production' || options.allowLiveKeys;
 
     if (options.paystack) {
@@ -30,6 +33,8 @@ export class PaymentsService {
       }
       this.providers.set('FLUTTERWAVE', new FlutterwaveProvider(options.flutterwave.secretKey, timeoutMs));
     }
+
+    for (const provider of options.providers ?? []) this.providers.set(provider.name, provider);
 
     const first = [...this.providers.keys()][0];
     if (!first) throw new Error('Configure at least one provider: paystack or flutterwave');
@@ -84,6 +89,42 @@ export class PaymentsService {
   /** Pages through transaction history: `for await (const payment of payments.transactions({ from }))`. */
   transactions(query: TransactionQuery = {}) {
     return this.provider(query.provider).transactions(query);
+  }
+
+  /**
+   * Sends money to a bank account, at most once per reference. If the reference already went out, that
+   * transfer is returned instead of sending again. If the send times out, the reference is polled; if the
+   * outcome is still unknown a TIMEOUT error is thrown: check later with getTransfer, never resend under a new reference.
+   */
+  async transfer(input: TransferInput) {
+    assertKobo(input.amount);
+    if (input.amount <= 0) throw new Error('Amount must be greater than zero');
+    if (!input.reference) throw new Error('A reference is required so the transfer can never be sent twice');
+    if (!/^\d{10}$/.test(input.accountNumber)) throw new Error('Account number must be 10 digits');
+
+    const provider = this.provider(input.provider);
+    const existing = await provider.findTransfer(input.reference);
+    if (existing) return existing;
+
+    try {
+      return await provider.transfer({ ...input, currency: input.currency ?? 'NGN' });
+    } catch (error) {
+      const unknownOutcome = error instanceof PaymentsError && ['TIMEOUT', 'PROVIDER_UNAVAILABLE'].includes(error.code);
+      if (!unknownOutcome) throw error;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, this.transferPollMs * attempt));
+        const landed = await provider.findTransfer(input.reference).catch(() => null);
+        if (landed) return landed;
+      }
+      throw new PaymentsError('TIMEOUT', provider.name, `Transfer ${input.reference} outcome is unknown; check it with getTransfer`, {
+        cause: error,
+      });
+    }
+  }
+
+  /** Looks up a transfer by your reference. Returns null if the provider has no transfer with that reference. */
+  getTransfer(reference: string, provider?: ProviderName) {
+    return this.provider(provider).findTransfer(reference);
   }
 
   /** Banks the provider supports, with that provider's own bank codes. */

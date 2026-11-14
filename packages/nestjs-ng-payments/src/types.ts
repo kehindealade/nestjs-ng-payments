@@ -91,6 +91,35 @@ export interface TransactionQuery {
   to?: Date;
 }
 
+/** Normalised transfer status. */
+export type TransferStatus = 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'REVERSED';
+
+/**
+ * Input for sending money to a bank account. `amount` is kobo. `reference` is required: save it before
+ * calling, so you can always find out whether a transfer went out.
+ */
+export interface TransferInput {
+  provider?: ProviderName;
+  reference: string;
+  amount: number;
+  accountNumber: string;
+  bankCode: string;
+  accountName?: string;
+  reason?: string;
+  currency?: string;
+}
+
+/** A transfer as the provider reports it. `amount` is kobo. */
+export interface Transfer {
+  provider: ProviderName;
+  reference: string;
+  providerReference: string;
+  status: TransferStatus;
+  amount: number;
+  currency: string;
+  raw: unknown;
+}
+
 /** Normalised webhook event types. Events this package doesn't map yet arrive as `unhandled` with the original payload. */
 export type PaymentEventType =
   | 'charge.succeeded'
@@ -124,6 +153,8 @@ export interface PaymentProvider {
   chargeAuthorization(input: ChargeAuthorizationInput & { reference: string; currency: string }): Promise<Payment>;
   refund(reference: string, amount?: number): Promise<Refund>;
   transactions(query: TransactionQuery): AsyncGenerator<Payment>;
+  transfer(input: TransferInput & { currency: string }): Promise<Transfer>;
+  findTransfer(reference: string): Promise<Transfer | null>;
   listBanks(): Promise<Bank[]>;
   resolveAccount(accountNumber: string, bankCode: string): Promise<ResolvedAccount>;
 }

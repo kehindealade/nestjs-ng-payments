@@ -188,6 +188,23 @@ async function payWithFlutterwaveTestCard(reference: string, naira: string) {
     expect(paid.events[0]).toMatchObject({ reference, amount: 70000, payment: { status: 'SUCCEEDED' } });
   });
 
+  it('looks transfers up by reference and surfaces the sandbox payout restrictions as rejections', async () => {
+    for (const provider of ['PAYSTACK', 'FLUTTERWAVE'] as const) {
+      expect(await payments.getTransfer(`missing_${randomUUID()}`, provider)).toBeNull();
+    }
+
+    const flutterwave = await payments.transfer({
+      provider: 'FLUTTERWAVE', reference: `trf_${randomUUID()}`, amount: 150000, accountNumber: '0690000032', bankCode: '044',
+    }).catch((error) => error);
+    expect(flutterwave).toMatchObject({ code: 'REQUEST_REJECTED', message: expect.stringContaining('not enabled to make transfers') });
+
+    const paystack = await payments.transfer({
+      provider: 'PAYSTACK', reference: `trf_${randomUUID()}`, amount: 150000, accountNumber: '0690000032', bankCode: '044',
+    }).catch((error) => error);
+    expect(paystack).toBeInstanceOf(PaymentsError);
+    expect(paystack.code).toBe('REQUEST_REJECTED');
+  });
+
   it('turns a bad key into INVALID_CREDENTIALS', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [PaymentsModule.forRoot({ flutterwave: { secretKey: 'FLWSECK_TEST-wrong-X' } })],

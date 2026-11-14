@@ -1,7 +1,8 @@
+import { PaymentsError } from '../errors';
 import { request } from '../http';
 import {
   Bank, ChargeAuthorizationInput, InitializedPayment, InitializePaymentInput, Payment, PaymentProvider,
-  PaymentStatus, Refund, RefundStatus, ResolvedAccount, TransactionQuery,
+  PaymentStatus, Refund, RefundStatus, ResolvedAccount, TransactionQuery, Transfer, TransferInput, TransferStatus,
 } from '../types';
 
 interface PaystackTransaction {
@@ -37,6 +38,23 @@ const statuses: Record<string, PaymentStatus> = {
   failed: 'FAILED',
   abandoned: 'ABANDONED',
   reversed: 'REVERSED',
+};
+
+interface PaystackTransfer {
+  id: number;
+  reference: string;
+  status: string;
+  amount: number;
+  currency: string;
+}
+
+const transferStatuses: Record<string, TransferStatus> = {
+  success: 'SUCCEEDED',
+  failed: 'FAILED',
+  reversed: 'REVERSED',
+  abandoned: 'FAILED',
+  rejected: 'FAILED',
+  blocked: 'FAILED',
 };
 
 const refundStatuses: Record<string, RefundStatus> = {
@@ -99,6 +117,27 @@ export class PaystackProvider implements PaymentProvider {
     }
   }
 
+  async transfer(input: TransferInput & { currency: string }) {
+    const recipient = await this.call<{ recipient_code: string }>('POST', '/transferrecipient', {
+      type: 'nuban', name: input.accountName ?? input.accountNumber, account_number: input.accountNumber,
+      bank_code: input.bankCode, currency: input.currency,
+    });
+    const data = await this.call<PaystackTransfer>('POST', '/transfer', {
+      source: 'balance', amount: input.amount, recipient: recipient.recipient_code,
+      reference: input.reference, reason: input.reason, currency: input.currency,
+    });
+    return this.toTransfer(data);
+  }
+
+  async findTransfer(reference: string) {
+    try {
+      return this.toTransfer(await this.call<PaystackTransfer>('GET', `/transfer/verify/${encodeURIComponent(reference)}`));
+    } catch (error) {
+      if (error instanceof PaymentsError && error.code === 'NOT_FOUND') return null;
+      throw error;
+    }
+  }
+
   async listBanks() {
     const data = await this.call<Array<{ name: string; code: string; active: boolean }>>(
       'GET', '/bank?country=nigeria&perPage=1000',
@@ -110,6 +149,18 @@ export class PaystackProvider implements PaymentProvider {
     const query = new URLSearchParams({ account_number: accountNumber, bank_code: bankCode });
     const data = await this.call<{ account_number: string; account_name: string }>('GET', `/bank/resolve?${query}`);
     return { accountNumber: data.account_number, accountName: data.account_name, bankCode } satisfies ResolvedAccount;
+  }
+
+  private toTransfer(data: PaystackTransfer) {
+    return {
+      provider: this.name,
+      reference: data.reference,
+      providerReference: String(data.id),
+      status: transferStatuses[data.status] ?? 'PENDING',
+      amount: data.amount,
+      currency: data.currency,
+      raw: data,
+    } satisfies Transfer;
   }
 
   private toPayment(data: PaystackTransaction) {

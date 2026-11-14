@@ -1,5 +1,5 @@
 import { ModuleMetadata } from '@nestjs/common';
-import { ProviderName } from './types';
+import { PaymentProvider, ProviderName } from './types';
 import { WebhookStore } from './webhooks/webhook-store';
 
 export const PAYMENTS_OPTIONS = Symbol('PAYMENTS_OPTIONS');
@@ -12,6 +12,10 @@ export interface PaymentsModuleOptions {
   defaultProvider?: ProviderName;
   /** Per-request timeout. Defaults to 15000. */
   timeoutMs?: number;
+  /** Extra or replacement provider implementations, e.g. the fake from PaymentsTestingModule. */
+  providers?: PaymentProvider[];
+  /** Base wait between status checks after a transfer times out. Defaults to 2000. */
+  transferPollMs?: number;
   /** Live keys are refused outside NODE_ENV=production unless this is true. */
   allowLiveKeys?: boolean;
   webhooks?: {
