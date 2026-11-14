@@ -1,0 +1,13 @@
+{
+  "name": "nestjs-ng-payments-repo",
+  "version": "0.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "examples/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w packages/nestjs-ng-payments",
+    "test": "npm test -w packages/nestjs-ng-payments"
+  }
+}
