@@ -5,7 +5,7 @@ import { parseEnv } from 'util';
 import { createCipheriv, createHmac, randomUUID } from 'crypto';
 import { Injectable } from '@nestjs/common';
 import {
-  OnPaymentEvent, PaymentEvent, PaymentsError, PaymentsModule, PaymentsService, PaymentWebhooksService,
+  NIGERIAN_BANKS, OnPaymentEvent, PaymentEvent, PaymentsError, PaymentsModule, PaymentsService, PaymentWebhooksService,
 } from '../src';
 
 if (existsSync('../../.env')) Object.assign(process.env, parseEnv(readFileSync('../../.env', 'utf8')));
@@ -146,6 +146,23 @@ async function payWithFlutterwaveTestCard(reference: string, naira: string) {
     const flutterwave = await payments.listBanks('FLUTTERWAVE');
     expect(paystack.find((bank) => bank.name === 'Kuda Bank')?.code).toBe('50211');
     expect(flutterwave.find((bank) => bank.name === 'Kuda')?.code).toBe('090267');
+  });
+
+  it('keeps the bank table in step with both providers\' live bank lists', async () => {
+    const live = { PAYSTACK: await payments.listBanks('PAYSTACK'), FLUTTERWAVE: await payments.listBanks('FLUTTERWAVE') };
+    const ignored = new Set(['bank', 'plc', 'limited', 'ltd', 'nigeria', 'microfinance', 'mfb', 'mfbank', 'of', 'for', 'the']);
+    const words = (name: string) => name.toLowerCase().replace(/[^a-z ]/g, ' ').split(' ').filter((w) => w.length > 1 && !ignored.has(w));
+    const sameBank = (ours: string, theirs: string) =>
+      /gtbank/i.test(theirs) && /guaranty/i.test(ours) || words(ours).some((word) => words(theirs).some((other) => other.startsWith(word) || word.startsWith(other)));
+
+    for (const bank of NIGERIAN_BANKS) {
+      for (const provider of ['PAYSTACK', 'FLUTTERWAVE'] as const) {
+        const code = provider === 'PAYSTACK' ? bank.paystack : bank.flutterwave;
+        const listed = live[provider].filter((item) => item.code === code);
+        expect({ bank: bank.id, provider, listed: listed.some((item) => sameBank(bank.name, item.name)) })
+          .toEqual({ bank: bank.id, provider, listed: true });
+      }
+    }
   });
 
   it('resolves the Flutterwave test account and rejects a bad one', async () => {

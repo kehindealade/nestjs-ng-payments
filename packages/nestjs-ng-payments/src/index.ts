@@ -9,6 +9,8 @@ export { FlutterwaveProvider } from './providers/flutterwave.provider';
 export * from './types';
 export { toKobo, toNaira, formatNaira, assertKobo } from './money';
 export { nubanCheckDigit, isValidNuban, possibleBankCodes } from './nuban';
+export { NIGERIAN_BANKS, bankCodeFor, possibleBanks } from './banks';
+export type { NigerianBank } from './banks';
 export { verifyPaystackSignature, verifyFlutterwaveSignature } from './webhooks/signatures';
 export { PaymentWebhooksService } from './webhooks/payment-webhooks.service';
 export { OnPaymentEvent } from './webhooks/on-payment-event.decorator';
