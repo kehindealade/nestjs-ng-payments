@@ -15,6 +15,13 @@
       "default": "./dist/testing/index.js"
     }
   },
+  "typesVersions": {
+    "*": {
+      "testing": [
+        "dist/testing/index.d.ts"
+      ]
+    }
+  },
   "files": [
     "dist"
   ],
