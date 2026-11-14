@@ -5,10 +5,16 @@ import { WebhookStore } from './webhooks/webhook-store';
 
 export const PAYMENTS_OPTIONS = Symbol('PAYMENTS_OPTIONS');
 
-/** Provider keys and behaviour. Configure at least one provider. */
-export interface PaymentsModuleOptions {
+/** Keys for one merchant account. */
+export interface PaymentsAccountKeys {
   paystack?: { secretKey: string };
   flutterwave?: { secretKey: string; secretHash?: string };
+}
+
+/** Provider keys and behaviour. Configure at least one provider, here or under `accounts`. */
+export interface PaymentsModuleOptions extends PaymentsAccountKeys {
+  /** Extra merchant accounts by id, e.g. one per vendor on a marketplace. Use them with `payments.forAccount(id)`. */
+  accounts?: Record<string, PaymentsAccountKeys>;
   /** Used when a call doesn't name a provider. Defaults to the first one configured. */
   defaultProvider?: ProviderName;
   /** Per-request timeout. Defaults to 15000. */

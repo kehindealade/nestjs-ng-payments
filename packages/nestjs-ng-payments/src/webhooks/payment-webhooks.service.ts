@@ -48,21 +48,23 @@ export class PaymentWebhooksService implements OnModuleInit {
     if (allowedIps?.length && (!ip || !allowedIps.includes(ip))) throw new UnauthorizedException('Webhook rejected');
 
     const header = (name: string) => [headers[name]].flat()[0];
+    const accounts = [
+      { id: null, keys: this.options },
+      ...Object.entries(this.options.accounts ?? {}).map(([id, keys]) => ({ id, keys })),
+    ];
     let provider: ProviderName;
+    let account: (typeof accounts)[number] | undefined;
     if (header('x-paystack-signature') !== undefined) {
-      if (!this.options.paystack || !verifyPaystackSignature(rawBody, header('x-paystack-signature'), this.options.paystack.secretKey)) {
-        throw new UnauthorizedException('Invalid webhook signature');
-      }
       provider = 'PAYSTACK';
+      account = accounts.find(({ keys }) =>
+        keys.paystack && verifyPaystackSignature(rawBody, header('x-paystack-signature'), keys.paystack.secretKey));
     } else if (header('verif-hash') !== undefined) {
-      const secretHash = this.options.flutterwave?.secretHash ?? '';
-      if (!verifyFlutterwaveSignature(header('verif-hash'), secretHash)) {
-        throw new UnauthorizedException('Invalid webhook signature');
-      }
       provider = 'FLUTTERWAVE';
+      account = accounts.find(({ keys }) => verifyFlutterwaveSignature(header('verif-hash'), keys.flutterwave?.secretHash ?? ''));
     } else {
       throw new UnauthorizedException('Webhook has no provider signature');
     }
+    if (!account) throw new UnauthorizedException('Invalid webhook signature');
 
     let body: unknown;
     try {
@@ -71,9 +73,14 @@ export class PaymentWebhooksService implements OnModuleInit {
       throw new BadRequestException('Webhook body is not valid JSON');
     }
     const event = toPaymentEvent(provider, body as Record<string, unknown>);
+    if (account.id) {
+      event.account = account.id;
+      event.key = `${account.id}:${event.key}`;
+    }
 
     if (this.options.webhooks?.verifyWithApi !== false && event.type.startsWith('charge.') && event.reference) {
-      const payment = await this.payments.verifyPayment(event.reference, provider);
+      const payments = account.id ? this.payments.forAccount(account.id) : this.payments;
+      const payment = await payments.verifyPayment(event.reference, provider);
       event.payment = payment;
       event.amount = payment.amount;
       event.currency = payment.currency;

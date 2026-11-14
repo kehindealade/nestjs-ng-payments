@@ -1,7 +1,7 @@
 export { PaymentsModule } from './payments.module';
 export { PaymentsService } from './payments.service';
 export { PAYMENTS_OPTIONS } from './payments.options';
-export type { PaymentsModuleOptions, PaymentsModuleAsyncOptions } from './payments.options';
+export type { PaymentsAccountKeys, PaymentsModuleOptions, PaymentsModuleAsyncOptions } from './payments.options';
 export * from './payments.types';
 
 export { PaymentsError } from './common/errors';

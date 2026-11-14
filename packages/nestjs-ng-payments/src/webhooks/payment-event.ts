@@ -7,15 +7,20 @@ export type PaymentEventType =
   | 'transfer.succeeded'
   | 'transfer.failed'
   | 'transfer.reversed'
+  | 'refund.pending'
+  | 'refund.processed'
+  | 'refund.failed'
   | 'unhandled';
 
 /**
- * A verified webhook event. `name` is the provider's own event name, `amount` is kobo.
+ * A verified webhook event. `name` is the provider's own event name, `amount` is kobo. For refunds, `reference` is
+ * the payment that was refunded. `account` is the merchant account whose secret signed it, null for the default keys.
  * `payment` is set when the charge was re-checked against the provider's API.
  */
 export interface PaymentEvent {
   key: string;
   provider: ProviderName;
+  account: string | null;
   type: PaymentEventType;
   name: string;
   reference: string | null;

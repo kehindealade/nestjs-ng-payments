@@ -10,6 +10,10 @@ const paystackTypes: Record<string, PaymentEventType> = {
   'transfer.success': 'transfer.succeeded',
   'transfer.failed': 'transfer.failed',
   'transfer.reversed': 'transfer.reversed',
+  'refund.pending': 'refund.pending',
+  'refund.processing': 'refund.pending',
+  'refund.processed': 'refund.processed',
+  'refund.failed': 'refund.failed',
 };
 
 function flutterwaveType(kind: 'charge' | 'transfer' | null, status: string): PaymentEventType {
@@ -42,9 +46,9 @@ export function toPaymentEvent(provider: ProviderName, body: WebhookBody): Payme
     const data = body.data ?? {};
     return {
       key: `PAYSTACK:${name}:${data.id ?? fingerprint()}`,
-      provider, name,
+      provider, name, account: null,
       type: paystackTypes[name] ?? 'unhandled',
-      reference: data.reference ?? null,
+      reference: (name.startsWith('refund.') ? data.transaction_reference : data.reference) ?? null,
       amount: Number.isSafeInteger(data.amount) ? data.amount : null,
       currency: data.currency ?? null,
       payment: null,
@@ -55,7 +59,7 @@ export function toPaymentEvent(provider: ProviderName, body: WebhookBody): Payme
   const { name, kind, data } = flutterwaveFields(body);
   return {
     key: `FLUTTERWAVE:${name}:${data.id ?? fingerprint()}`,
-    provider, name,
+    provider, name, account: null,
     type: flutterwaveType(kind, String(data.status ?? '')),
     reference: data.tx_ref ?? data.txRef ?? data.reference ?? null,
     amount: data.amount === undefined || data.amount === null ? null : toKobo(data.amount),

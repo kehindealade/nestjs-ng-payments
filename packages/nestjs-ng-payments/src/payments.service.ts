@@ -14,13 +14,18 @@ import { PaymentProvider } from './providers/payment-provider';
 @Injectable()
 export class PaymentsService {
   private readonly providers = new Map<ProviderName, PaymentProvider>();
-  private readonly defaultProvider: ProviderName;
+  private readonly accounts = new Map<string, PaymentsService>();
+  private readonly defaultProvider: ProviderName | undefined;
   private readonly transferPollMs: number;
 
-  constructor(@Inject(PAYMENTS_OPTIONS) options: PaymentsModuleOptions) {
+  constructor(@Inject(PAYMENTS_OPTIONS) private readonly options: PaymentsModuleOptions) {
     const timeoutMs = options.timeoutMs ?? 15000;
     this.transferPollMs = options.transferPollMs ?? 2000;
     const live = process.env.NODE_ENV === 'production' || options.allowLiveKeys;
+    if (options.paystack && options.flutterwave
+      && options.paystack.secretKey.startsWith('sk_test_') !== options.flutterwave.secretKey.includes('_TEST')) {
+      throw new Error('Paystack and Flutterwave keys must both be test keys or both be live keys');
+    }
 
     if (options.paystack) {
       if (!options.paystack.secretKey.startsWith('sk_test_') && !live) {
@@ -38,11 +43,28 @@ export class PaymentsService {
     for (const provider of options.providers ?? []) this.providers.set(provider.name, provider);
 
     const first = [...this.providers.keys()][0];
-    if (!first) throw new Error('Configure at least one provider: paystack or flutterwave');
+    if (!first && !options.accounts) throw new Error('Configure at least one provider: paystack or flutterwave');
     this.defaultProvider = options.defaultProvider ?? first;
-    if (!this.providers.has(this.defaultProvider)) {
+    if (first && this.defaultProvider && !this.providers.has(this.defaultProvider)) {
       throw new Error(`Default provider ${this.defaultProvider} is not configured`);
     }
+  }
+
+  /** The same API with one merchant account's keys from the `accounts` option. */
+  forAccount(id: string): PaymentsService {
+    const keys = this.options.accounts?.[id];
+    if (!keys) throw new Error(`Payment account ${id} is not configured`);
+    let service = this.accounts.get(id);
+    if (!service) {
+      const preferred = this.options.defaultProvider;
+      const hasPreferred = preferred === 'PAYSTACK' ? keys.paystack : preferred === 'FLUTTERWAVE' ? keys.flutterwave : undefined;
+      service = new PaymentsService({
+        ...this.options, paystack: keys.paystack, flutterwave: keys.flutterwave,
+        accounts: undefined, providers: undefined, defaultProvider: hasPreferred ? preferred : undefined,
+      });
+      this.accounts.set(id, service);
+    }
+    return service;
   }
 
   /** Starts a payment and returns the hosted checkout link. A reference is generated if you don't pass one. */
@@ -140,8 +162,10 @@ export class PaymentsService {
   }
 
   private provider(name?: ProviderName) {
-    const provider = this.providers.get(name ?? this.defaultProvider);
-    if (!provider) throw new Error(`${name} is not configured`);
+    const resolved = name ?? this.defaultProvider;
+    if (!resolved) throw new Error('No default keys configured: use forAccount(id)');
+    const provider = this.providers.get(resolved);
+    if (!provider) throw new Error(`${resolved} is not configured`);
     return provider;
   }
 }

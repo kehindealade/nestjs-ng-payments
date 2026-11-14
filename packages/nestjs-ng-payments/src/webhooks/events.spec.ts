@@ -34,4 +34,16 @@ describe('toPaymentEvent', () => {
     expect(first.key).not.toBe(second.key);
     expect(paystack.key).toMatch(/^PAYSTACK:subscription\.create:[0-9a-f]{64}$/);
   });
+  it('maps a Paystack refund webhook to the payment it belongs to', () => {
+    const event = toPaymentEvent('PAYSTACK', {
+      event: 'refund.pending',
+      data: {
+        id: 19152600, status: 'pending', transaction_reference: 'order_9', refund_reference: null,
+        reference: 'rf_abc', amount: 60000, currency: 'NGN',
+      },
+    });
+    expect(event).toMatchObject({ type: 'refund.pending', reference: 'order_9', amount: 60000, account: null });
+    expect(toPaymentEvent('PAYSTACK', { event: 'refund.processed', data: { id: 1, transaction_reference: 'order_9' } }).type)
+      .toBe('refund.processed');
+  });
 });
