@@ -1,6 +1,7 @@
 import { request } from '../http';
 import {
-  Bank, InitializedPayment, InitializePaymentInput, Payment, PaymentProvider, PaymentStatus, ResolvedAccount,
+  Bank, ChargeAuthorizationInput, InitializedPayment, InitializePaymentInput, Payment, PaymentProvider,
+  PaymentStatus, Refund, RefundStatus, ResolvedAccount, TransactionQuery,
 } from '../types';
 
 interface PaystackTransaction {
@@ -22,11 +23,25 @@ interface PaystackTransaction {
   } | null;
 }
 
+interface PaystackRefund {
+  id: number;
+  amount: number;
+  currency: string;
+  status: string;
+  expected_at: string | null;
+  transaction: { reference: string };
+}
+
 const statuses: Record<string, PaymentStatus> = {
   success: 'SUCCEEDED',
   failed: 'FAILED',
   abandoned: 'ABANDONED',
   reversed: 'REVERSED',
+};
+
+const refundStatuses: Record<string, RefundStatus> = {
+  processed: 'PROCESSED',
+  failed: 'FAILED',
 };
 
 /** Paystack API client. Paystack already works in kobo. */
@@ -48,6 +63,56 @@ export class PaystackProvider implements PaymentProvider {
 
   async verifyPayment(reference: string) {
     const data = await this.call<PaystackTransaction>('GET', `/transaction/verify/${encodeURIComponent(reference)}`);
+    return this.toPayment(data);
+  }
+
+  async chargeAuthorization(input: ChargeAuthorizationInput & { reference: string; currency: string }) {
+    const data = await this.call<PaystackTransaction>('POST', '/transaction/charge_authorization', {
+      authorization_code: input.authorizationCode, email: input.email, amount: input.amount,
+      currency: input.currency, reference: input.reference,
+    });
+    return this.toPayment(data);
+  }
+
+  async refund(reference: string, amount?: number) {
+    const data = await this.call<PaystackRefund>('POST', '/refund', { transaction: reference, amount });
+    return {
+      provider: this.name,
+      id: String(data.id),
+      transactionReference: data.transaction.reference,
+      amount: data.amount,
+      currency: data.currency,
+      status: refundStatuses[data.status] ?? 'PENDING',
+      expectedAt: data.expected_at ? new Date(data.expected_at) : null,
+      raw: data,
+    } satisfies Refund;
+  }
+
+  async *transactions(query: TransactionQuery) {
+    for (let page = 1; ; page++) {
+      const params = new URLSearchParams({ perPage: '100', page: String(page) });
+      if (query.from) params.set('from', query.from.toISOString());
+      if (query.to) params.set('to', query.to.toISOString());
+      const response = await this.raw<PaystackTransaction[], { pageCount: number }>('GET', `/transaction?${params}`);
+      for (const transaction of response.data) yield this.toPayment(transaction);
+      if (page >= response.meta.pageCount || !response.data.length) return;
+    }
+  }
+
+  async listBanks() {
+    const data = await this.call<Array<{ name: string; code: string; active: boolean }>>(
+      'GET', '/bank?country=nigeria&perPage=1000',
+    );
+    return data.filter((bank) => bank.active).map((bank) => ({ name: bank.name, code: bank.code }) satisfies Bank);
+  }
+
+  async resolveAccount(accountNumber: string, bankCode: string) {
+    const query = new URLSearchParams({ account_number: accountNumber, bank_code: bankCode });
+    const data = await this.call<{ account_number: string; account_name: string }>('GET', `/bank/resolve?${query}`);
+    return { accountNumber: data.account_number, accountName: data.account_name, bankCode } satisfies ResolvedAccount;
+  }
+
+  private toPayment(data: PaystackTransaction) {
     const card = data.authorization;
     return {
       provider: this.name,
@@ -69,24 +134,14 @@ export class PaystackProvider implements PaymentProvider {
     } satisfies Payment;
   }
 
-  async listBanks() {
-    const data = await this.call<Array<{ name: string; code: string; active: boolean }>>(
-      'GET', '/bank?country=nigeria&perPage=1000',
-    );
-    return data.filter((bank) => bank.active).map((bank) => ({ name: bank.name, code: bank.code }) satisfies Bank);
-  }
-
-  async resolveAccount(accountNumber: string, bankCode: string) {
-    const query = new URLSearchParams({ account_number: accountNumber, bank_code: bankCode });
-    const data = await this.call<{ account_number: string; account_name: string }>('GET', `/bank/resolve?${query}`);
-    return { accountNumber: data.account_number, accountName: data.account_name, bankCode } satisfies ResolvedAccount;
-  }
-
   private async call<T>(method: 'GET' | 'POST', path: string, body?: unknown) {
-    const response = await request<{ data: T }>({
+    return (await this.raw<T, unknown>(method, path, body)).data;
+  }
+
+  private raw<T, M>(method: 'GET' | 'POST', path: string, body?: unknown) {
+    return request<{ data: T; meta: M }>({
       provider: this.name, url: `https://api.paystack.co${path}`, secretKey: this.secretKey,
       method, body, timeoutMs: this.timeoutMs,
     });
-    return response.data;
   }
 }

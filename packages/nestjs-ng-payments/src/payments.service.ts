@@ -4,7 +4,9 @@ import { PAYMENTS_OPTIONS, PaymentsModuleOptions } from './payments.options';
 import { PaystackProvider } from './providers/paystack.provider';
 import { FlutterwaveProvider } from './providers/flutterwave.provider';
 import { assertKobo } from './money';
-import { InitializePaymentInput, PaymentProvider, ProviderName } from './types';
+import {
+  ChargeAuthorizationInput, InitializePaymentInput, PaymentProvider, ProviderName, TransactionQuery,
+} from './types';
 
 /** One API over every configured provider. Amounts in and out are kobo. */
 @Injectable()
@@ -51,6 +53,37 @@ export class PaymentsService {
   /** Fetches a payment from the provider. Always verify before giving value; never trust the redirect alone. */
   verifyPayment(reference: string, provider?: ProviderName) {
     return this.provider(provider).verifyPayment(reference);
+  }
+
+  /**
+   * Charges a saved card without the customer present. Some providers settle this later, so a
+   * `PENDING` result is normal: confirm with `verifyPayment` or a webhook before giving value.
+   */
+  chargeAuthorization(input: ChargeAuthorizationInput) {
+    assertKobo(input.amount);
+    if (input.amount <= 0) throw new Error('Amount must be greater than zero');
+    return this.provider(input.provider).chargeAuthorization({
+      ...input,
+      reference: input.reference ?? `pay_${randomUUID().replace(/-/g, '')}`,
+      currency: input.currency ?? 'NGN',
+    });
+  }
+
+  /**
+   * Refunds a payment in full, or partly when `amount` (kobo) is given. Never retried automatically:
+   * providers don't deduplicate refunds, so a blind retry can refund twice.
+   */
+  refund(input: { reference: string; amount?: number; provider?: ProviderName }) {
+    if (input.amount !== undefined) {
+      assertKobo(input.amount);
+      if (input.amount <= 0) throw new Error('Refund amount must be greater than zero');
+    }
+    return this.provider(input.provider).refund(input.reference, input.amount);
+  }
+
+  /** Pages through transaction history: `for await (const payment of payments.transactions({ from }))`. */
+  transactions(query: TransactionQuery = {}) {
+    return this.provider(query.provider).transactions(query);
   }
 
   /** Banks the provider supports, with that provider's own bank codes. */

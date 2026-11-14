@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { Test } from '@nestjs/testing';
 import { existsSync, readFileSync } from 'fs';
 import { parseEnv } from 'util';
-import { randomUUID } from 'crypto';
+import { createCipheriv, randomUUID } from 'crypto';
 import { PaymentsError, PaymentsModule, PaymentsService } from '../src';
 
 if (existsSync('../../.env')) Object.assign(process.env, parseEnv(readFileSync('../../.env', 'utf8')));
@@ -18,6 +18,28 @@ async function chargePaystackTestCard(reference: string, amount: number) {
     }),
   });
   expect(response.ok).toBe(true);
+}
+
+async function payWithFlutterwaveTestCard(reference: string, naira: string) {
+  const call = async (path: string, body: unknown) => {
+    const response = await fetch(`https://api.flutterwave.com/v3${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${process.env.FLUTTERWAVE_SECRET_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return response.json();
+  };
+  const encrypt = (payload: unknown) => {
+    const cipher = createCipheriv('des-ede3', Buffer.from(process.env.FLUTTERWAVE_ENCRYPTION_KEY!), null);
+    return Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]).toString('base64');
+  };
+  const card = {
+    card_number: '5531886652142950', cvv: '564', expiry_month: '09', expiry_year: '32', currency: 'NGN',
+    amount: naira, email: 'sandbox@example.com', tx_ref: reference, redirect_url: 'https://example.com/done',
+    authorization: { mode: 'pin', pin: '3310' },
+  };
+  const charge = await call('/charges?type=card', { client: encrypt(card) });
+  await call('/validate-charge', { otp: '12345', flw_ref: charge.data.flw_ref, type: 'card' });
 }
 
 (configured ? describe : describe.skip)('payments against the provider sandboxes', () => {
@@ -64,6 +86,48 @@ async function chargePaystackTestCard(reference: string, amount: number) {
     });
     expect(started.checkoutUrl).toMatch(/^https:\/\//);
     await expect(payments.verifyPayment(started.reference, 'FLUTTERWAVE')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('charges a saved Paystack card, refunds part of it and finds it in the history', async () => {
+    const first = `test_${randomUUID()}`;
+    await chargePaystackTestCard(first, 300000);
+    const { authorization } = await payments.verifyPayment(first, 'PAYSTACK');
+
+    const repeat = await payments.chargeAuthorization({
+      provider: 'PAYSTACK', authorizationCode: authorization!.code, email: 'sandbox@example.com', amount: 120000,
+    });
+    expect(repeat).toMatchObject({ status: 'SUCCEEDED', amount: 120000 });
+
+    const refund = await payments.refund({ provider: 'PAYSTACK', reference: first, amount: 100000 });
+    expect(refund).toMatchObject({ status: 'PENDING', amount: 100000, transactionReference: first });
+    await expect(payments.refund({ provider: 'PAYSTACK', reference: first, amount: 900000 }))
+      .rejects.toMatchObject({ code: 'REQUEST_REJECTED' });
+
+    const references: string[] = [];
+    for await (const payment of payments.transactions({ provider: 'PAYSTACK', from: new Date(Date.now() - 3600000) })) {
+      references.push(payment.reference);
+      if (references.includes(first) && references.includes(repeat.reference)) break;
+    }
+    expect(references).toEqual(expect.arrayContaining([first, repeat.reference]));
+  });
+
+  it('verifies a Flutterwave card payment and charges the saved card again', async () => {
+    const reference = `test_${randomUUID()}`;
+    await payWithFlutterwaveTestCard(reference, '2500');
+
+    const payment = await payments.verifyPayment(reference, 'FLUTTERWAVE');
+    expect(payment).toMatchObject({ status: 'SUCCEEDED', amount: 250000, channel: 'card' });
+    expect(payment.authorization?.code).toMatch(/^flw-/);
+
+    const repeat = await payments.chargeAuthorization({
+      provider: 'FLUTTERWAVE', authorizationCode: payment.authorization!.code, email: payment.customerEmail!,
+      amount: 120000, callbackUrl: 'https://example.com/done',
+    });
+    expect(['PENDING', 'SUCCEEDED']).toContain(repeat.status);
+    expect(repeat.amount).toBe(120000);
+
+    await expect(payments.refund({ provider: 'FLUTTERWAVE', reference, amount: 9000000 }))
+      .rejects.toMatchObject({ code: 'REQUEST_REJECTED' });
   });
 
   it('reports unknown references as NOT_FOUND on both providers', async () => {

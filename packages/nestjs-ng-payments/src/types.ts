@@ -58,11 +58,47 @@ export interface ResolvedAccount {
   bankCode: string;
 }
 
+/** Input for charging a saved card. Use the email the provider has on record for the customer. */
+export interface ChargeAuthorizationInput {
+  provider?: ProviderName;
+  authorizationCode: string;
+  email: string;
+  amount: number;
+  currency?: string;
+  reference?: string;
+  callbackUrl?: string;
+}
+
+/** Normalised refund status. Refunds settle asynchronously on every provider. */
+export type RefundStatus = 'PENDING' | 'PROCESSED' | 'FAILED';
+
+/** A refund request. `amount` is in kobo; `transactionReference` is the payment it belongs to. */
+export interface Refund {
+  provider: ProviderName;
+  id: string;
+  transactionReference: string;
+  amount: number;
+  currency: string;
+  status: RefundStatus;
+  expectedAt: Date | null;
+  raw: unknown;
+}
+
+/** Filters for paging through transaction history. Dates are inclusive. */
+export interface TransactionQuery {
+  provider?: ProviderName;
+  from?: Date;
+  to?: Date;
+}
+
 /** What every provider implements. Amounts are always kobo. */
 export interface PaymentProvider {
   readonly name: ProviderName;
   initializePayment(input: InitializePaymentInput & { reference: string; currency: string }): Promise<InitializedPayment>;
   verifyPayment(reference: string): Promise<Payment>;
+  chargeAuthorization(input: ChargeAuthorizationInput & { reference: string; currency: string }): Promise<Payment>;
+  refund(reference: string, amount?: number): Promise<Refund>;
+  transactions(query: TransactionQuery): AsyncGenerator<Payment>;
   listBanks(): Promise<Bank[]>;
   resolveAccount(accountNumber: string, bankCode: string): Promise<ResolvedAccount>;
 }

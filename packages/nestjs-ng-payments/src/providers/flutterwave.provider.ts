@@ -1,7 +1,8 @@
 import { request } from '../http';
 import { toKobo, toNaira } from '../money';
 import {
-  Bank, InitializedPayment, InitializePaymentInput, Payment, PaymentProvider, PaymentStatus, ResolvedAccount,
+  Bank, ChargeAuthorizationInput, InitializedPayment, InitializePaymentInput, Payment, PaymentProvider,
+  PaymentStatus, Refund, RefundStatus, ResolvedAccount, TransactionQuery,
 } from '../types';
 
 interface FlutterwaveTransaction {
@@ -16,10 +17,22 @@ interface FlutterwaveTransaction {
   card?: { token?: string; last_4digits?: string; type?: string; expiry?: string } | null;
 }
 
+interface FlutterwaveRefund {
+  id: number;
+  amount_refunded: number;
+  status: string;
+  tx_id: number;
+}
+
 const statuses: Record<string, PaymentStatus> = {
   successful: 'SUCCEEDED',
   failed: 'FAILED',
   pending: 'PENDING',
+};
+
+const refundStatuses: Record<string, RefundStatus> = {
+  completed: 'PROCESSED',
+  failed: 'FAILED',
 };
 
 /** Flutterwave v3 API client. Flutterwave works in naira, so amounts are converted to and from kobo here. */
@@ -43,6 +56,62 @@ export class FlutterwaveProvider implements PaymentProvider {
   async verifyPayment(reference: string) {
     const query = new URLSearchParams({ tx_ref: reference });
     const data = await this.call<FlutterwaveTransaction>('GET', `/transactions/verify_by_reference?${query}`);
+    return this.toPayment(data);
+  }
+
+  async chargeAuthorization(input: ChargeAuthorizationInput & { reference: string; currency: string }) {
+    if (!input.callbackUrl) throw new Error('Flutterwave needs a callbackUrl for saved card charges');
+    const data = await this.call<FlutterwaveTransaction>('POST', '/tokenized-charges', {
+      token: input.authorizationCode, email: input.email, amount: toNaira(input.amount),
+      currency: input.currency, tx_ref: input.reference, redirect_url: input.callbackUrl,
+    });
+    return this.toPayment(data);
+  }
+
+  async refund(reference: string, amount?: number) {
+    const payment = await this.verifyPayment(reference);
+    const data = await this.call<FlutterwaveRefund>('POST', `/transactions/${payment.providerReference}/refund`, {
+      amount: amount === undefined ? undefined : toNaira(amount),
+    });
+    return {
+      provider: this.name,
+      id: String(data.id),
+      transactionReference: reference,
+      amount: toKobo(data.amount_refunded),
+      currency: payment.currency,
+      status: refundStatuses[data.status] ?? 'PENDING',
+      expectedAt: null,
+      raw: data,
+    } satisfies Refund;
+  }
+
+  async *transactions(query: TransactionQuery) {
+    for (let page = 1; ; page++) {
+      const params = new URLSearchParams({ page: String(page) });
+      if (query.from) params.set('from', query.from.toISOString().slice(0, 10));
+      if (query.to) params.set('to', query.to.toISOString().slice(0, 10));
+      const response = await request<{ data: FlutterwaveTransaction[]; meta: { page_info: { total_pages: number } } }>({
+        provider: this.name, url: `https://api.flutterwave.com/v3/transactions?${params}`, secretKey: this.secretKey,
+        method: 'GET', timeoutMs: this.timeoutMs,
+      });
+      for (const transaction of response.data) yield this.toPayment(transaction);
+      if (page >= response.meta.page_info.total_pages || !response.data.length) return;
+    }
+  }
+
+  async listBanks() {
+    const data = await this.call<Array<{ name: string; code: string }>>('GET', '/banks/NG');
+    return data.map((bank) => ({ name: bank.name, code: bank.code }) satisfies Bank);
+  }
+
+  async resolveAccount(accountNumber: string, bankCode: string) {
+    const data = await this.call<{ account_number: string; account_name: string }>('POST', '/accounts/resolve', {
+      account_number: accountNumber, account_bank: bankCode,
+    });
+    return { accountNumber: data.account_number, accountName: data.account_name, bankCode } satisfies ResolvedAccount;
+  }
+
+  private toPayment(data: FlutterwaveTransaction) {
     const status = statuses[data.status] ?? 'PENDING';
     return {
       provider: this.name,
@@ -62,18 +131,6 @@ export class FlutterwaveProvider implements PaymentProvider {
         : null,
       raw: data,
     } satisfies Payment;
-  }
-
-  async listBanks() {
-    const data = await this.call<Array<{ name: string; code: string }>>('GET', '/banks/NG');
-    return data.map((bank) => ({ name: bank.name, code: bank.code }) satisfies Bank);
-  }
-
-  async resolveAccount(accountNumber: string, bankCode: string) {
-    const data = await this.call<{ account_number: string; account_name: string }>('POST', '/accounts/resolve', {
-      account_number: accountNumber, account_bank: bankCode,
-    });
-    return { accountNumber: data.account_number, accountName: data.account_name, bankCode } satisfies ResolvedAccount;
   }
 
   private async call<T>(method: 'GET' | 'POST', path: string, body?: unknown) {
