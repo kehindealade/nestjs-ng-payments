@@ -1,5 +1,5 @@
 import { isValidNuban } from './nuban';
-import { ProviderName } from './types';
+import { ProviderName } from '../payments.types';
 
 /**
  * A Nigerian bank with each provider's code for it. Matched by hand from both providers' live bank lists:

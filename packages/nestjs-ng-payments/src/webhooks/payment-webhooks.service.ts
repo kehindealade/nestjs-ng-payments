@@ -6,9 +6,10 @@ import { PAYMENT_EVENT_HANDLER } from './on-payment-event.decorator';
 import { verifyFlutterwaveSignature, verifyPaystackSignature } from './signatures';
 import { MemoryWebhookStore, WebhookStore } from './webhook-store';
 import { toPaymentEvent } from './events';
+import { PaymentEvent, PaymentEventType } from './payment-event';
 import { PAYMENTS_OPTIONS, PaymentsModuleOptions } from '../payments.options';
 import { PaymentsService } from '../payments.service';
-import { PaymentEvent, PaymentEventType, ProviderName } from '../types';
+import { ProviderName } from '../payments.types';
 
 /** Verifies, deduplicates and dispatches provider webhooks to `@OnPaymentEvent` handlers. */
 @Injectable()

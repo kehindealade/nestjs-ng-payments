@@ -1,9 +1,10 @@
-import { PaymentsError } from '../errors';
-import { request } from '../http';
+import { PaymentProvider } from './payment-provider';
+import { PaymentsError } from '../common/errors';
+import { request } from '../common/http';
 import {
-  Bank, ChargeAuthorizationInput, InitializedPayment, InitializePaymentInput, Payment, PaymentProvider,
-  PaymentStatus, Refund, RefundStatus, ResolvedAccount, TransactionQuery, Transfer, TransferInput, TransferStatus,
-} from '../types';
+  Bank, ChargeAuthorizationInput, InitializedPayment, InitializePaymentInput, Payment, PaymentStatus,
+  Refund, RefundStatus, ResolvedAccount, TransactionQuery, Transfer, TransferInput, TransferStatus,
+} from '../payments.types';
 
 interface PaystackTransaction {
   id: number;

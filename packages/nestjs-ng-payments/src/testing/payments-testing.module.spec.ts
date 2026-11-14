@@ -5,7 +5,7 @@ import { FakePayments, PaymentsTestingModule, signWebhook } from './payments-tes
 import { PaymentsService } from '../payments.service';
 import { PaymentWebhooksService } from '../webhooks/payment-webhooks.service';
 import { OnPaymentEvent } from '../webhooks/on-payment-event.decorator';
-import { PaymentEvent } from '../types';
+import { PaymentEvent } from '../webhooks/payment-event';
 
 @Injectable()
 class Orders {

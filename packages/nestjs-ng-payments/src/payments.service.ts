@@ -3,11 +3,12 @@ import { randomUUID } from 'crypto';
 import { PAYMENTS_OPTIONS, PaymentsModuleOptions } from './payments.options';
 import { PaystackProvider } from './providers/paystack.provider';
 import { FlutterwaveProvider } from './providers/flutterwave.provider';
-import { PaymentsError } from './errors';
-import { assertKobo } from './money';
+import { PaymentsError } from './common/errors';
+import { assertKobo } from './common/money';
 import {
-  ChargeAuthorizationInput, InitializePaymentInput, PaymentProvider, ProviderName, TransactionQuery, TransferInput,
-} from './types';
+  ChargeAuthorizationInput, InitializePaymentInput, ProviderName, TransactionQuery, TransferInput,
+} from './payments.types';
+import { PaymentProvider } from './providers/payment-provider';
 
 /** One API over every configured provider. Amounts in and out are kobo. */
 @Injectable()

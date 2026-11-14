@@ -4,8 +4,8 @@ import { Test } from '@nestjs/testing';
 import { createHmac } from 'crypto';
 import { OnPaymentEvent } from './on-payment-event.decorator';
 import { PaymentWebhooksService } from './payment-webhooks.service';
+import { PaymentEvent } from './payment-event';
 import { PaymentsModule } from '../payments.module';
-import { PaymentEvent } from '../types';
 
 const secretKey = 'sk_test_webhooks';
 const secretHash = 'flutterwave-secret-hash';

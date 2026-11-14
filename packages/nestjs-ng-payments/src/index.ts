@@ -2,18 +2,24 @@ export { PaymentsModule } from './payments.module';
 export { PaymentsService } from './payments.service';
 export { PAYMENTS_OPTIONS } from './payments.options';
 export type { PaymentsModuleOptions, PaymentsModuleAsyncOptions } from './payments.options';
-export { PaymentsError } from './errors';
-export type { PaymentsErrorCode } from './errors';
+export * from './payments.types';
+
+export { PaymentsError } from './common/errors';
+export type { PaymentsErrorCode } from './common/errors';
+export { toKobo, toNaira, formatNaira, assertKobo } from './common/money';
+
+export { NIGERIAN_BANKS, bankCodeFor, possibleBanks } from './banks/banks';
+export type { NigerianBank } from './banks/banks';
+export { nubanCheckDigit, isValidNuban, possibleBankCodes } from './banks/nuban';
+
 export { PaystackProvider } from './providers/paystack.provider';
 export { FlutterwaveProvider } from './providers/flutterwave.provider';
-export * from './types';
-export { toKobo, toNaira, formatNaira, assertKobo } from './money';
-export { nubanCheckDigit, isValidNuban, possibleBankCodes } from './nuban';
-export { NIGERIAN_BANKS, bankCodeFor, possibleBanks } from './banks';
-export type { NigerianBank } from './banks';
-export { verifyPaystackSignature, verifyFlutterwaveSignature } from './webhooks/signatures';
+export * from './providers/payment-provider';
+
 export { PaymentWebhooksService } from './webhooks/payment-webhooks.service';
 export { OnPaymentEvent } from './webhooks/on-payment-event.decorator';
+export * from './webhooks/payment-event';
+export { toPaymentEvent } from './webhooks/events';
+export { verifyPaystackSignature, verifyFlutterwaveSignature } from './webhooks/signatures';
 export { MemoryWebhookStore, RedisWebhookStore } from './webhooks/webhook-store';
 export type { WebhookStore } from './webhooks/webhook-store';
-export { toPaymentEvent } from './webhooks/events';

@@ -1,4 +1,4 @@
-import { ProviderName } from './types';
+import { ProviderName } from '../payments.types';
 
 /** What kind of failure a provider call ended in. `TIMEOUT` on a write means the outcome is unknown: check before retrying. */
 export type PaymentsErrorCode =

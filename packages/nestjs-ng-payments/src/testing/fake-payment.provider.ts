@@ -1,8 +1,6 @@
-import { PaymentsError, PaymentsErrorCode } from '../errors';
-import {
-  ChargeAuthorizationInput, InitializePaymentInput, Payment, PaymentProvider, PaymentStatus, ProviderName, Refund,
-  TransactionQuery, Transfer, TransferInput,
-} from '../types';
+import { PaymentsError, PaymentsErrorCode } from '../common/errors';
+import { ChargeAuthorizationInput, InitializePaymentInput, Payment, PaymentStatus, ProviderName, Refund, TransactionQuery, Transfer, TransferInput } from '../payments.types';
+import { PaymentProvider } from '../providers/payment-provider';
 
 type FailingOperation = 'chargeAuthorization' | 'refund' | 'transfer';
 

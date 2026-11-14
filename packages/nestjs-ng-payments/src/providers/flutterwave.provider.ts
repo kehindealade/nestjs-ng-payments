@@ -1,9 +1,10 @@
-import { request } from '../http';
-import { toKobo, toNaira } from '../money';
+import { PaymentProvider } from './payment-provider';
+import { request } from '../common/http';
+import { toKobo, toNaira } from '../common/money';
 import {
-  Bank, ChargeAuthorizationInput, InitializedPayment, InitializePaymentInput, Payment, PaymentProvider,
-  PaymentStatus, Refund, RefundStatus, ResolvedAccount, TransactionQuery, Transfer, TransferInput, TransferStatus,
-} from '../types';
+  Bank, ChargeAuthorizationInput, InitializedPayment, InitializePaymentInput, Payment, PaymentStatus,
+  Refund, RefundStatus, ResolvedAccount, TransactionQuery, Transfer, TransferInput, TransferStatus,
+} from '../payments.types';
 
 interface FlutterwaveTransaction {
   id: number;

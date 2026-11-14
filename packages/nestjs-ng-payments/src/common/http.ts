@@ -1,5 +1,5 @@
 import { PaymentsError, PaymentsErrorCode } from './errors';
-import { ProviderName } from './types';
+import { ProviderName } from '../payments.types';
 
 function errorCode(status: number, body: { code?: string; message?: string } | null): PaymentsErrorCode {
   if (status === 401) return 'INVALID_CREDENTIALS';

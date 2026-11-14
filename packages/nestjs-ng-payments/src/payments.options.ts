@@ -1,5 +1,6 @@
 import { ModuleMetadata } from '@nestjs/common';
-import { PaymentProvider, ProviderName } from './types';
+import { ProviderName } from './payments.types';
+import { PaymentProvider } from './providers/payment-provider';
 import { WebhookStore } from './webhooks/webhook-store';
 
 export const PAYMENTS_OPTIONS = Symbol('PAYMENTS_OPTIONS');

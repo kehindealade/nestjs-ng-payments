@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
-import { toKobo } from '../money';
-import { PaymentEvent, PaymentEventType, ProviderName } from '../types';
+import { PaymentEvent, PaymentEventType } from './payment-event';
+import { toKobo } from '../common/money';
+import { ProviderName } from '../payments.types';
 
 type WebhookBody = Record<string, any>;
 

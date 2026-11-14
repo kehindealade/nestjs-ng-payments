@@ -3,7 +3,7 @@ import { createHmac } from 'crypto';
 import { FakePaymentProvider } from './fake-payment.provider';
 import { PaymentsModule } from '../payments.module';
 import { PaymentsModuleOptions } from '../payments.options';
-import { ProviderName } from '../types';
+import { ProviderName } from '../payments.types';
 
 export const FAKE_PAYSTACK_SECRET_KEY = 'sk_test_fake_payments';
 export const FAKE_FLUTTERWAVE_SECRET_HASH = 'fake-flutterwave-secret-hash';

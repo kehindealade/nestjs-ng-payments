@@ -1,5 +1,5 @@
 import { SetMetadata } from '@nestjs/common';
-import { PaymentEventType } from '../types';
+import { PaymentEventType } from './payment-event';
 
 export const PAYMENT_EVENT_HANDLER = Symbol('PAYMENT_EVENT_HANDLER');
 
