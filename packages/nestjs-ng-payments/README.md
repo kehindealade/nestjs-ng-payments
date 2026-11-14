@@ -1,0 +1,130 @@
+# @kehindealade/nestjs-ng-payments
+
+Paystack and Flutterwave for NestJS behind one API: payments, saved cards, refunds, transfers that never pay twice, verified webhooks, a bank table that works across both providers, and NUBAN validation.
+
+## Features
+
+* **One API, two providers:** start and verify payments, charge saved cards, refund, page through history, list banks and look up account names on Paystack or Flutterwave with the same calls.
+* **Kobo everywhere:** every amount in and out is integer kobo. Flutterwave's naira is converted at the boundary, never with floating point maths.
+* **Transfers that never pay twice:** a reference is required, an existing transfer is returned instead of resending, and a timed out send is looked up by reference before anything else happens.
+* **Verified webhooks:** signature checks on the raw body, re-checking charges with the provider's API, once-only handling (in memory or Redis), and `@OnPaymentEvent` handlers.
+* **Bank table across providers:** the same bank has different codes on each provider, and the same code can mean different banks (Paystack 303 is Lotus Bank, Flutterwave 303 is ChamsMobile). `bankCodeFor` gives the right one.
+* **NUBAN:** CBN check digit validation and bank guessing before any API call.
+* **Testing module:** fake providers and a webhook signer, so your app's tests need no network or keys.
+* **Safe defaults:** live keys are refused outside production, writes are never retried, every call has a timeout, errors are typed.
+
+## Install
+
+```bash
+npm install @kehindealade/nestjs-ng-payments
+```
+
+Requires Node.js 20+ and NestJS 11.
+
+## Setup
+
+1. Register the module with your keys.
+
+```ts
+PaymentsModule.forRootAsync({
+  inject: [ConfigService],
+  useFactory: (config: ConfigService) => ({
+    paystack: { secretKey: config.getOrThrow('PAYSTACK_SECRET_KEY') },
+    flutterwave: {
+      secretKey: config.getOrThrow('FLUTTERWAVE_SECRET_KEY'),
+      secretHash: config.getOrThrow('FLUTTERWAVE_SECRET_HASH'),
+    },
+  }),
+}),
+```
+
+2. Create the app with the raw body kept, so webhook signatures can be checked.
+
+```ts
+const app = await NestFactory.create(AppModule, { rawBody: true });
+```
+
+3. Add one webhook endpoint for both providers and point both dashboards at it.
+
+```ts
+@Post('webhooks/payments')
+@HttpCode(200)
+receive(@Req() req: RawBodyRequest<Request>) {
+  return this.webhooks.handle(req.rawBody, req.headers, req.ip);
+}
+```
+
+## Usage
+
+```ts
+const { checkoutUrl, reference } = await payments.initializePayment({
+  email: 'buyer@example.com',
+  amount: 560050,
+  callbackUrl: 'https://shop.example.com/orders/callback',
+});
+
+const payment = await payments.verifyPayment(reference);
+if (payment.status === 'SUCCEEDED' && payment.amount === order.amount) markPaid(order);
+```
+
+```ts
+@OnPaymentEvent('charge.succeeded')
+async paid(event: PaymentEvent) {
+  // event.payment is the provider's own record, fetched after the webhook arrived
+}
+```
+
+```ts
+await payments.chargeAuthorization({ authorizationCode, email, amount: 120000 });
+await payments.refund({ reference, amount: 100000 });
+
+for await (const payment of payments.transactions({ from: new Date('2026-11-01') })) {
+  // every page, fetched as you go
+}
+```
+
+```ts
+await payments.transfer({
+  provider: 'FLUTTERWAVE',
+  reference: payout.id,
+  amount: 150000,
+  accountNumber: '0690000032',
+  bankCode: bankCodeFor('FLUTTERWAVE', 'kuda'),
+});
+```
+
+Errors are `PaymentsError` with a `code`: `INVALID_CREDENTIALS`, `NOT_FOUND`, `REQUEST_REJECTED`, `RATE_LIMITED`, `PROVIDER_UNAVAILABLE` or `TIMEOUT`. A `TIMEOUT` on a transfer means the outcome is unknown: check it with `getTransfer`, never resend under a new reference.
+
+## Testing your app
+
+```ts
+import { FakePayments, PaymentsTestingModule, signWebhook } from '@kehindealade/nestjs-ng-payments/testing';
+
+const moduleRef = await Test.createTestingModule({
+  imports: [PaymentsTestingModule.forRoot(), OrdersModule],
+}).compile();
+
+const fakes = moduleRef.get(FakePayments);
+fakes.paystack.completePayment(reference);
+fakes.paystack.failNext('transfer', 'TIMEOUT', { applied: true });
+const { rawBody, headers } = signWebhook('PAYSTACK', { event: 'charge.success', data: { id: 1, reference } });
+```
+
+## Design decisions
+
+* **Writes are never retried.** Neither provider deduplicates refunds, and a blind transfer retry is how double payouts happen. Reads retry on network errors, 429 and 5xx.
+* **The API is trusted over the webhook.** A charge webhook is re-checked with the provider before your handler runs, as Flutterwave's own docs advise, so a replayed or mistaken success never marks an order paid.
+* **No replay time window.** Neither provider signs a timestamp into its webhooks, so an age check would be meaningless. The once-only store and the API re-check do that job.
+* **The bank table is matched by hand.** Codes alone are not safe to match on, and a sandbox test checks every entry against both providers' live lists.
+
+## Tested against the real sandboxes
+
+`npm run test:sandbox` runs against Paystack and Flutterwave test mode with your keys. What the sandboxes could not prove, and how it is covered instead:
+
+* **Payouts:** Paystack needs a Registered Business and Flutterwave needs transfers enabled, so neither sandbox makes a real transfer on an unverified account. Lookups by reference and the rejections are tested for real, and the never-pay-twice logic is tested with the fake provider.
+* **Flutterwave refunds:** the sandbox's refund endpoint fails on Flutterwave's side for valid refunds. The over-refund rejection is tested; the success response mapping follows Flutterwave's docs.
+* **Flutterwave history:** the sandbox returns no transactions, so `transactions()` is proven on Paystack.
+
+## License
+
+MIT
