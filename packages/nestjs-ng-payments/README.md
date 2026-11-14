@@ -10,8 +10,9 @@ Paystack and Flutterwave for NestJS behind one API: payments, saved cards, refun
 * **Verified webhooks:** signature checks on the raw body, re-checking charges with the provider's API, once-only handling (in memory or Redis), and `@OnPaymentEvent` handlers. Understands both Flutterwave webhook formats: `{ event, data }` and the older flat one many v3 accounts still receive.
 * **Bank table across providers:** the same bank has different codes on each provider, and the same code can mean different banks (Paystack 303 is Lotus Bank, Flutterwave 303 is ChamsMobile). `bankCodeFor` gives the right one.
 * **NUBAN:** CBN check digit validation and bank guessing before any API call.
+* **Merchant accounts:** keep one set of keys per vendor or business with `accounts`, call `payments.forAccount(id)`, and webhooks tell you which account signed them.
 * **Testing module:** fake providers and a webhook signer, so your app's tests need no network or keys.
-* **Safe defaults:** live keys are refused outside production, writes are never retried, every call has a timeout, errors are typed.
+* **Safe defaults:** live keys are refused outside production, test and live keys can't be mixed, writes are never retried, every call has a timeout, errors are typed.
 
 ## Install
 
@@ -93,6 +94,26 @@ await payments.transfer({
 });
 ```
 
+Several merchant accounts, e.g. one per vendor:
+
+```ts
+PaymentsModule.forRoot({
+  accounts: {
+    vendor_1: { paystack: { secretKey: process.env.VENDOR_1_PAYSTACK_KEY! } },
+    vendor_2: { flutterwave: { secretKey: process.env.VENDOR_2_FLW_KEY!, secretHash: process.env.VENDOR_2_FLW_HASH! } },
+  },
+});
+
+await payments.forAccount('vendor_1').initializePayment({ email, amount: 560050 });
+
+@OnPaymentEvent('charge.succeeded')
+paid(event: PaymentEvent) {
+  // event.account is 'vendor_1', or null for the default keys
+}
+```
+
+Webhook events: `charge.succeeded`, `charge.failed`, `transfer.succeeded`, `transfer.failed`, `transfer.reversed`, `refund.pending`, `refund.processed`, `refund.failed`, and `unhandled` (with the original payload) for anything else. For refund events, `reference` is the payment that was refunded.
+
 Errors are `PaymentsError` with a `code`: `INVALID_CREDENTIALS`, `NOT_FOUND`, `REQUEST_REJECTED`, `RATE_LIMITED`, `PROVIDER_UNAVAILABLE` or `TIMEOUT`. A `TIMEOUT` on a transfer means the outcome is unknown: check it with `getTransfer`, never resend under a new reference.
 
 ## Testing your app
@@ -128,6 +149,8 @@ What the sandboxes could not prove, and how it is covered instead:
 * **Payouts:** Paystack needs a Registered Business and Flutterwave needs transfers enabled, so neither sandbox makes a real transfer on an unverified account. Lookups by reference and the rejections are tested for real, and the never-pay-twice logic is tested with the fake provider.
 * **Flutterwave refunds:** the sandbox's refund endpoint fails on Flutterwave's side for valid refunds. The over-refund rejection is tested; the success response mapping follows Flutterwave's docs.
 * **Flutterwave history:** the sandbox returns no transactions, so `transactions()` is proven on Paystack.
+* **Refund webhooks:** a real Paystack `refund.pending` webhook was captured and mapped. `refund.processed` and `refund.failed` follow the same payload and Paystack's event names; test refunds don't settle quickly enough to observe them.
+* **Redis store:** tested against a real Redis in CI (`REDIS_URL`), including twenty concurrent claims where exactly one wins.
 
 ## License
 
