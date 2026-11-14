@@ -2,8 +2,11 @@ import 'reflect-metadata';
 import { Test } from '@nestjs/testing';
 import { existsSync, readFileSync } from 'fs';
 import { parseEnv } from 'util';
-import { createCipheriv, randomUUID } from 'crypto';
-import { PaymentsError, PaymentsModule, PaymentsService } from '../src';
+import { createCipheriv, createHmac, randomUUID } from 'crypto';
+import { Injectable } from '@nestjs/common';
+import {
+  OnPaymentEvent, PaymentEvent, PaymentsError, PaymentsModule, PaymentsService, PaymentWebhooksService,
+} from '../src';
 
 if (existsSync('../../.env')) Object.assign(process.env, parseEnv(readFileSync('../../.env', 'utf8')));
 const configured = Boolean(process.env.PAYSTACK_SECRET_KEY && process.env.FLUTTERWAVE_SECRET_KEY);
@@ -151,6 +154,38 @@ async function payWithFlutterwaveTestCard(reference: string, naira: string) {
     await expect(payments.resolveAccount({ provider: 'FLUTTERWAVE', accountNumber: '0000000000', bankCode: '044' }))
       .rejects.toMatchObject({ code: 'REQUEST_REJECTED' });
     expect(() => payments.resolveAccount({ accountNumber: '123', bankCode: '044' })).toThrow('10 digits');
+  });
+
+  it('trusts the API over the webhook: a signed but false success is not delivered as paid', async () => {
+    @Injectable()
+    class Paid {
+      events: PaymentEvent[] = [];
+      @OnPaymentEvent('charge.succeeded')
+      handle(event: PaymentEvent) {
+        this.events.push(event);
+      }
+    }
+    const moduleRef = await Test.createTestingModule({
+      imports: [PaymentsModule.forRoot({ paystack: { secretKey: process.env.PAYSTACK_SECRET_KEY! } })],
+      providers: [Paid],
+    }).compile();
+    await moduleRef.init();
+    const webhooks = moduleRef.get(PaymentWebhooksService);
+    const paid = moduleRef.get(Paid);
+    const sign = (body: unknown) => {
+      const raw = Buffer.from(JSON.stringify(body));
+      return [raw, { 'x-paystack-signature': createHmac('sha512', process.env.PAYSTACK_SECRET_KEY!).update(raw).digest('hex') }] as const;
+    };
+
+    const unpaid = await payments.initializePayment({ provider: 'PAYSTACK', email: 'sandbox@example.com', amount: 50000 });
+    await webhooks.handle(...sign({ event: 'charge.success', data: { id: 1, reference: unpaid.reference, amount: 50000 } }));
+    expect(paid.events).toHaveLength(0);
+
+    const reference = `test_${randomUUID()}`;
+    await chargePaystackTestCard(reference, 70000);
+    await webhooks.handle(...sign({ event: 'charge.success', data: { id: 2, reference, amount: 999999 } }));
+    expect(paid.events).toHaveLength(1);
+    expect(paid.events[0]).toMatchObject({ reference, amount: 70000, payment: { status: 'SUCCEEDED' } });
   });
 
   it('turns a bad key into INVALID_CREDENTIALS', async () => {

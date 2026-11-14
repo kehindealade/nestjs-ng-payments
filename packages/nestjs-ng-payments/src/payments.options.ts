@@ -1,5 +1,6 @@
 import { ModuleMetadata } from '@nestjs/common';
 import { ProviderName } from './types';
+import { WebhookStore } from './webhooks/webhook-store';
 
 export const PAYMENTS_OPTIONS = Symbol('PAYMENTS_OPTIONS');
 
@@ -13,6 +14,14 @@ export interface PaymentsModuleOptions {
   timeoutMs?: number;
   /** Live keys are refused outside NODE_ENV=production unless this is true. */
   allowLiveKeys?: boolean;
+  webhooks?: {
+    /** Where handled event keys are kept. Defaults to in-memory; use RedisWebhookStore with several instances. */
+    store?: WebhookStore;
+    /** Re-check charges with the provider's API before dispatching. Defaults to true. */
+    verifyWithApi?: boolean;
+    /** Only accept webhooks from these IPs when set. */
+    allowedIps?: string[];
+  };
 }
 
 /** Options from a factory, e.g. read from ConfigService. */

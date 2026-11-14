@@ -10,3 +10,8 @@ export * from './types';
 export { toKobo, toNaira, formatNaira, assertKobo } from './money';
 export { nubanCheckDigit, isValidNuban, possibleBankCodes } from './nuban';
 export { verifyPaystackSignature, verifyFlutterwaveSignature } from './webhooks/signatures';
+export { PaymentWebhooksService } from './webhooks/payment-webhooks.service';
+export { OnPaymentEvent } from './webhooks/on-payment-event.decorator';
+export { MemoryWebhookStore, RedisWebhookStore } from './webhooks/webhook-store';
+export type { WebhookStore } from './webhooks/webhook-store';
+export { toPaymentEvent } from './webhooks/events';

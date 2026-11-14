@@ -1,8 +1,10 @@
 import { DynamicModule, Module } from '@nestjs/common';
+import { DiscoveryModule } from '@nestjs/core';
 import { PAYMENTS_OPTIONS, PaymentsModuleAsyncOptions, PaymentsModuleOptions } from './payments.options';
 import { PaymentsService } from './payments.service';
+import { PaymentWebhooksService } from './webhooks/payment-webhooks.service';
 
-/** Registers PaymentsService globally. */
+/** Registers PaymentsService and PaymentWebhooksService globally. */
 @Module({})
 export class PaymentsModule {
   /** Configure with static options. */
@@ -10,8 +12,9 @@ export class PaymentsModule {
     return {
       module: PaymentsModule,
       global: true,
-      providers: [{ provide: PAYMENTS_OPTIONS, useValue: options }, PaymentsService],
-      exports: [PaymentsService, PAYMENTS_OPTIONS],
+      imports: [DiscoveryModule],
+      providers: [{ provide: PAYMENTS_OPTIONS, useValue: options }, PaymentsService, PaymentWebhooksService],
+      exports: [PaymentsService, PaymentWebhooksService, PAYMENTS_OPTIONS],
     };
   }
 
@@ -20,12 +23,13 @@ export class PaymentsModule {
     return {
       module: PaymentsModule,
       global: true,
-      imports: options.imports ?? [],
+      imports: [DiscoveryModule, ...(options.imports ?? [])],
       providers: [
         { provide: PAYMENTS_OPTIONS, useFactory: options.useFactory, inject: options.inject ?? [] },
         PaymentsService,
+        PaymentWebhooksService,
       ],
-      exports: [PaymentsService, PAYMENTS_OPTIONS],
+      exports: [PaymentsService, PaymentWebhooksService, PAYMENTS_OPTIONS],
     };
   }
 }
