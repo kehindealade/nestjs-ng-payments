@@ -69,7 +69,7 @@ export class PaymentWebhooksService implements OnModuleInit {
     } catch {
       throw new BadRequestException('Webhook body is not valid JSON');
     }
-    const event = toPaymentEvent(provider, body as Parameters<typeof toPaymentEvent>[1]);
+    const event = toPaymentEvent(provider, body as Record<string, unknown>);
 
     if (this.options.webhooks?.verifyWithApi !== false && event.type.startsWith('charge.') && event.reference) {
       const payment = await this.payments.verifyPayment(event.reference, provider);

@@ -7,7 +7,7 @@ Paystack and Flutterwave for NestJS behind one API: payments, saved cards, refun
 * **One API, two providers:** start and verify payments, charge saved cards, refund, page through history, list banks and look up account names on Paystack or Flutterwave with the same calls.
 * **Kobo everywhere:** every amount in and out is integer kobo. Flutterwave's naira is converted at the boundary, never with floating point maths.
 * **Transfers that never pay twice:** a reference is required, an existing transfer is returned instead of resending, and a timed out send is looked up by reference before anything else happens.
-* **Verified webhooks:** signature checks on the raw body, re-checking charges with the provider's API, once-only handling (in memory or Redis), and `@OnPaymentEvent` handlers.
+* **Verified webhooks:** signature checks on the raw body, re-checking charges with the provider's API, once-only handling (in memory or Redis), and `@OnPaymentEvent` handlers. Understands both Flutterwave webhook formats: `{ event, data }` and the older flat one many v3 accounts still receive.
 * **Bank table across providers:** the same bank has different codes on each provider, and the same code can mean different banks (Paystack 303 is Lotus Bank, Flutterwave 303 is ChamsMobile). `bankCodeFor` gives the right one.
 * **NUBAN:** CBN check digit validation and bank guessing before any API call.
 * **Testing module:** fake providers and a webhook signer, so your app's tests need no network or keys.
@@ -119,7 +119,11 @@ const { rawBody, headers } = signWebhook('PAYSTACK', { event: 'charge.success', 
 
 ## Tested against the real sandboxes
 
-`npm run test:sandbox` runs against Paystack and Flutterwave test mode with your keys. What the sandboxes could not prove, and how it is covered instead:
+`npm run test:sandbox` runs against Paystack and Flutterwave test mode with your keys.
+
+Genuine webhooks from both providers were also received by the example app through a tunnel and verified end to end. That run found two things a mocked test would not have: Flutterwave sent its older flat webhook format, not the one in its current docs, and that format has no event id, which made every such webhook share one once-only key. Both are fixed and covered by regression tests.
+
+What the sandboxes could not prove, and how it is covered instead:
 
 * **Payouts:** Paystack needs a Registered Business and Flutterwave needs transfers enabled, so neither sandbox makes a real transfer on an unverified account. Lookups by reference and the rejections are tested for real, and the never-pay-twice logic is tested with the fake provider.
 * **Flutterwave refunds:** the sandbox's refund endpoint fails on Flutterwave's side for valid refunds. The over-refund rejection is tested; the success response mapping follows Flutterwave's docs.

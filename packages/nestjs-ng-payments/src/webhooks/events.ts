@@ -1,10 +1,8 @@
+import { createHash } from 'crypto';
 import { toKobo } from '../money';
 import { PaymentEvent, PaymentEventType, ProviderName } from '../types';
 
-interface WebhookBody {
-  event?: string;
-  data?: Record<string, any>;
-}
+type WebhookBody = Record<string, any>;
 
 const paystackTypes: Record<string, PaymentEventType> = {
   'charge.success': 'charge.succeeded',
@@ -13,27 +11,36 @@ const paystackTypes: Record<string, PaymentEventType> = {
   'transfer.reversed': 'transfer.reversed',
 };
 
-function flutterwaveType(name: string, status: string) {
-  if (name === 'charge.completed') {
-    if (status === 'successful') return 'charge.succeeded';
-    if (status === 'failed') return 'charge.failed';
-  }
-  if (name === 'transfer.completed') {
-    if (status === 'SUCCESSFUL') return 'transfer.succeeded';
-    if (status === 'FAILED') return 'transfer.failed';
-  }
+function flutterwaveType(kind: 'charge' | 'transfer' | null, status: string): PaymentEventType {
+  if (kind === 'charge' && status === 'successful') return 'charge.succeeded';
+  if (kind === 'charge' && status === 'failed') return 'charge.failed';
+  if (kind === 'transfer' && status === 'SUCCESSFUL') return 'transfer.succeeded';
+  if (kind === 'transfer' && status === 'FAILED') return 'transfer.failed';
   return 'unhandled';
 }
 
-/** Turns a provider's webhook body into a PaymentEvent. Amounts become kobo. */
+function flutterwaveFields(body: WebhookBody) {
+  if (body.event) {
+    const kind = body.event === 'charge.completed' ? 'charge' : body.event === 'transfer.completed' ? 'transfer' : null;
+    return { name: String(body.event), kind, data: body.data ?? {} } as const;
+  }
+  const legacyType = String(body['event.type'] ?? 'unknown');
+  if (body.transfer) return { name: legacyType, kind: 'transfer', data: body.transfer } as const;
+  return { name: legacyType, kind: legacyType.endsWith('_TRANSACTION') ? 'charge' : null, data: body } as const;
+}
+
+/**
+ * Turns a provider's webhook body into a PaymentEvent. Amounts become kobo. Understands both Flutterwave
+ * formats: `{ event, data }` and the older flat one with `event.type`.
+ */
 export function toPaymentEvent(provider: ProviderName, body: WebhookBody): PaymentEvent {
-  const name = body.event ?? 'unknown';
-  const data = body.data ?? {};
-  const id = data.id ?? data.reference ?? data.tx_ref ?? 'none';
+  const fingerprint = () => createHash('sha256').update(JSON.stringify(body)).digest('hex');
 
   if (provider === 'PAYSTACK') {
+    const name = String(body.event ?? 'unknown');
+    const data = body.data ?? {};
     return {
-      key: `PAYSTACK:${name}:${id}`,
+      key: `PAYSTACK:${name}:${data.id ?? fingerprint()}`,
       provider, name,
       type: paystackTypes[name] ?? 'unhandled',
       reference: data.reference ?? null,
@@ -44,11 +51,12 @@ export function toPaymentEvent(provider: ProviderName, body: WebhookBody): Payme
     };
   }
 
+  const { name, kind, data } = flutterwaveFields(body);
   return {
-    key: `FLUTTERWAVE:${name}:${id}`,
+    key: `FLUTTERWAVE:${name}:${data.id ?? fingerprint()}`,
     provider, name,
-    type: flutterwaveType(name, String(data.status ?? '')),
-    reference: data.tx_ref ?? data.reference ?? null,
+    type: flutterwaveType(kind, String(data.status ?? '')),
+    reference: data.tx_ref ?? data.txRef ?? data.reference ?? null,
     amount: data.amount === undefined || data.amount === null ? null : toKobo(data.amount),
     currency: data.currency ?? null,
     payment: null,
