@@ -1,6 +1,6 @@
 # nestjs-ng-payments
 
-Paystack and Flutterwave for NestJS behind one API. The package lives in `packages/nestjs-ng-payments` (see its [README](packages/nestjs-ng-payments/README.md)); `examples/shop-api` is a small shop that uses it.
+Paystack and Flutterwave for NestJS behind one API. The package lives in `packages/nestjs-ng-payments` (see its [README](packages/nestjs-ng-payments/README.md)); `examples/shop-api` is a small shop that uses it, and [nestjs-ng-payments-starter](https://github.com/kehindealade/nestjs-ng-payments-starter) is a full starter app to build on.
 
 ## Requirements & Setup
 

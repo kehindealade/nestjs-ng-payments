@@ -14,6 +14,8 @@ Paystack and Flutterwave for NestJS behind one API: payments, saved cards, refun
 * **Testing module:** fake providers and a webhook signer, so your app's tests need no network or keys.
 * **Safe defaults:** live keys are refused outside production, test and live keys can't be mixed, writes are never retried, every call has a timeout, errors are typed.
 
+Starting a new app? Clone the [payments starter](https://github.com/kehindealade/nestjs-ng-payments-starter): orders, refunds and payouts on Postgres with this package already wired in and tested.
+
 ## Install
 
 ```bash
