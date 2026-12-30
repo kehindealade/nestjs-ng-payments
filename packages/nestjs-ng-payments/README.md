@@ -16,6 +16,49 @@ Paystack and Flutterwave for NestJS behind one API: payments, saved cards, refun
 
 Starting a new app? Clone the [payments starter](https://github.com/kehindealade/nestjs-ng-payments-starter): orders, refunds and payouts on Postgres with this package already wired in and tested.
 
+## Status
+
+**Done**
+
+| Feature | Paystack | Flutterwave |
+| --- | --- | --- |
+| Start and verify payments | ✅ | ✅ |
+| Charge saved cards | ✅ | ✅ |
+| Refunds, full and partial | ✅ | 🧪 |
+| Transaction history | ✅ | 🧪 |
+| Send transfers | 🧪 | 🧪 |
+| Look up transfers by reference | 🧪 | 🧪 |
+| List banks | ✅ | ✅ |
+| Look up account names | 🧪 | ✅ |
+| Charge webhooks | ✅ | ✅ |
+| Transfer webhooks | 🧪 | 🧪 |
+| Refund webhooks | 🧪 | ❌ |
+| Several merchant accounts | 🧪 | 🧪 |
+
+✅ tested against the provider's real test mode. 🧪 built, but the success case is not proven there yet; [why](#tested-against-the-real-sandboxes). ❌ not supported, arrives as `unhandled`.
+
+Also done: once-only webhook handling in memory or Redis, the cross-provider bank table, NUBAN validation, kobo helpers, and the testing module.
+
+**In progress**
+
+* [ ] Prove a real payout from start to finish on both providers (needs a verified business account)
+* [ ] Prove Flutterwave refunds and history once its sandbox supports them
+* [ ] See `refund.processed` and `refund.failed` webhooks arrive for real
+
+**To do**
+
+* [ ] Flutterwave refund webhooks
+* [ ] Monnify
+* [ ] Virtual accounts
+* [ ] Subscriptions
+* [ ] Split payments
+* [ ] Bulk transfers
+* [ ] Checker for payments and payouts stuck on pending
+* [ ] Reconciliation helper
+* [ ] Provider health checks and failover
+
+Need one of these, or something else? [Open an issue](https://github.com/kehindealade/nestjs-ng-payments/issues).
+
 ## Install
 
 ```bash
