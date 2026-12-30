@@ -51,7 +51,7 @@ export function toPaymentEvent(provider: ProviderName, body: WebhookBody): Payme
       reference: (name.startsWith('refund.') ? data.transaction_reference : data.reference) ?? null,
       amount: Number.isSafeInteger(data.amount) ? data.amount : null,
       currency: data.currency ?? null,
-      payment: null,
+      payment: null, transfer: null,
       raw: body,
     };
   }
@@ -64,7 +64,7 @@ export function toPaymentEvent(provider: ProviderName, body: WebhookBody): Payme
     reference: data.tx_ref ?? data.txRef ?? data.reference ?? null,
     amount: data.amount === undefined || data.amount === null ? null : toKobo(data.amount),
     currency: data.currency ?? null,
-    payment: null,
+    payment: null, transfer: null,
     raw: body,
   };
 }

@@ -195,7 +195,8 @@ async function payWithFlutterwaveTestCard(reference: string, naira: string) {
     };
 
     const unpaid = await payments.initializePayment({ provider: 'PAYSTACK', email: 'sandbox@example.com', amount: 50000 });
-    await webhooks.handle(...sign({ event: 'charge.success', data: { id: 1, reference: unpaid.reference, amount: 50000 } }));
+    await expect(webhooks.handle(...sign({ event: 'charge.success', data: { id: 1, reference: unpaid.reference, amount: 50000 } })))
+      .rejects.toMatchObject({ status: 503 });
     expect(paid.events).toHaveLength(0);
 
     const reference = `test_${randomUUID()}`;

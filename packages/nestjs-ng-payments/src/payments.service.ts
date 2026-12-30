@@ -6,9 +6,15 @@ import { FlutterwaveProvider } from './providers/flutterwave.provider';
 import { PaymentsError } from './common/errors';
 import { assertKobo } from './common/money';
 import {
-  ChargeAuthorizationInput, InitializePaymentInput, ProviderName, TransactionQuery, TransferInput,
+  ChargeAuthorizationInput, InitializePaymentInput, ProviderName, TransactionQuery, Transfer, TransferInput,
 } from './payments.types';
 import { PaymentProvider } from './providers/payment-provider';
+
+function assertReference(reference: string) {
+  if (typeof reference !== 'string' || !reference.trim() || reference === '.' || reference === '..') {
+    throw new Error('Invalid reference');
+  }
+}
 
 /** One API over every configured provider. Amounts in and out are kobo. */
 @Injectable()
@@ -17,8 +23,10 @@ export class PaymentsService {
   private readonly accounts = new Map<string, PaymentsService>();
   private readonly defaultProvider: ProviderName | undefined;
   private readonly transferPollMs: number;
+  readonly #options: PaymentsModuleOptions;
 
-  constructor(@Inject(PAYMENTS_OPTIONS) private readonly options: PaymentsModuleOptions) {
+  constructor(@Inject(PAYMENTS_OPTIONS) options: PaymentsModuleOptions) {
+    this.#options = options;
     const timeoutMs = options.timeoutMs ?? 15000;
     this.transferPollMs = options.transferPollMs ?? 2000;
     const live = process.env.NODE_ENV === 'production' || options.allowLiveKeys;
@@ -52,14 +60,14 @@ export class PaymentsService {
 
   /** The same API with one merchant account's keys from the `accounts` option. */
   forAccount(id: string): PaymentsService {
-    const keys = this.options.accounts?.[id];
+    const keys = this.#options.accounts?.[id];
     if (!keys) throw new Error(`Payment account ${id} is not configured`);
     let service = this.accounts.get(id);
     if (!service) {
-      const preferred = this.options.defaultProvider;
+      const preferred = this.#options.defaultProvider;
       const hasPreferred = preferred === 'PAYSTACK' ? keys.paystack : preferred === 'FLUTTERWAVE' ? keys.flutterwave : undefined;
       service = new PaymentsService({
-        ...this.options, paystack: keys.paystack, flutterwave: keys.flutterwave,
+        ...this.#options, paystack: keys.paystack, flutterwave: keys.flutterwave,
         accounts: undefined, providers: undefined, defaultProvider: hasPreferred ? preferred : undefined,
       });
       this.accounts.set(id, service);
@@ -71,6 +79,7 @@ export class PaymentsService {
   initializePayment(input: InitializePaymentInput) {
     assertKobo(input.amount);
     if (input.amount <= 0) throw new Error('Amount must be greater than zero');
+    if (input.reference !== undefined) assertReference(input.reference);
     return this.provider(input.provider).initializePayment({
       ...input,
       reference: input.reference ?? `pay_${randomUUID().replace(/-/g, '')}`,
@@ -79,29 +88,40 @@ export class PaymentsService {
   }
 
   /** Fetches a payment from the provider. Always verify before giving value; never trust the redirect alone. */
-  verifyPayment(reference: string, provider?: ProviderName) {
-    return this.provider(provider).verifyPayment(reference);
+  async verifyPayment(reference: string, provider?: ProviderName) {
+    assertReference(reference);
+    const payment = await this.provider(provider).verifyPayment(reference);
+    if (payment.reference !== reference) {
+      throw new PaymentsError('REQUEST_REJECTED', payment.provider, `Asked for payment ${reference} but got a different reference`);
+    }
+    return payment;
   }
 
   /**
    * Charges a saved card without the customer present. Some providers settle this later, so a
-   * `PENDING` result is normal: confirm with `verifyPayment` or a webhook before giving value.
+   * `PENDING` result is normal: confirm with `verifyPayment` or a webhook before giving value. If it fails
+   * with TIMEOUT or PROVIDER_UNAVAILABLE the card may have been charged: verify `error.details.reference` before charging again.
    */
-  chargeAuthorization(input: ChargeAuthorizationInput) {
+  async chargeAuthorization(input: ChargeAuthorizationInput) {
     assertKobo(input.amount);
     if (input.amount <= 0) throw new Error('Amount must be greater than zero');
-    return this.provider(input.provider).chargeAuthorization({
-      ...input,
-      reference: input.reference ?? `pay_${randomUUID().replace(/-/g, '')}`,
-      currency: input.currency ?? 'NGN',
-    });
+    if (input.reference !== undefined) assertReference(input.reference);
+    const reference = input.reference ?? `pay_${randomUUID().replace(/-/g, '')}`;
+    try {
+      return await this.provider(input.provider).chargeAuthorization({ ...input, reference, currency: input.currency ?? 'NGN' });
+    } catch (error) {
+      if (error instanceof PaymentsError) error.details.reference = reference;
+      throw error;
+    }
   }
 
   /**
    * Refunds a payment in full, or partly when `amount` (kobo) is given. Never retried automatically:
-   * providers don't deduplicate refunds, so a blind retry can refund twice.
+   * providers don't deduplicate refunds, so a blind retry can refund twice. TIMEOUT and PROVIDER_UNAVAILABLE
+   * mean the refund may have gone through: check before trying again.
    */
   refund(input: { reference: string; amount?: number; provider?: ProviderName }) {
+    assertReference(input.reference);
     if (input.amount !== undefined) {
       assertKobo(input.amount);
       if (input.amount <= 0) throw new Error('Refund amount must be greater than zero');
@@ -118,27 +138,39 @@ export class PaymentsService {
    * Sends money to a bank account, at most once per reference. If the reference already went out, that
    * transfer is returned instead of sending again. If the send times out, the reference is polled; if the
    * outcome is still unknown a TIMEOUT error is thrown: check later with getTransfer, never resend under a new reference.
+   * Reusing a reference for a different amount or currency is refused.
    */
   async transfer(input: TransferInput) {
     assertKobo(input.amount);
     if (input.amount <= 0) throw new Error('Amount must be greater than zero');
     if (!input.reference) throw new Error('A reference is required so the transfer can never be sent twice');
+    assertReference(input.reference);
     if (!/^\d{10}$/.test(input.accountNumber)) throw new Error('Account number must be 10 digits');
 
+    const currency = input.currency ?? 'NGN';
+    const sameTransfer = (transfer: Transfer) => {
+      if (transfer.amount === input.amount && transfer.currency === currency) return transfer;
+      throw new Error(`Reference ${input.reference} was already used for a different amount or currency`);
+    };
     const provider = this.provider(input.provider);
     const existing = await provider.findTransfer(input.reference);
-    if (existing) return existing;
+    if (existing) return sameTransfer(existing);
 
     try {
-      return await provider.transfer({ ...input, currency: input.currency ?? 'NGN' });
+      return await provider.transfer({ ...input, currency });
     } catch (error) {
-      const unknownOutcome = error instanceof PaymentsError && ['TIMEOUT', 'PROVIDER_UNAVAILABLE'].includes(error.code);
-      if (!unknownOutcome) throw error;
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        await new Promise((resolve) => setTimeout(resolve, this.transferPollMs * attempt));
-        const landed = await provider.findTransfer(input.reference).catch(() => null);
-        if (landed) return landed;
+      // a duplicate reference rejection means another worker already sent it, so it is not a failure either
+      let unknownOutcome = !(error instanceof PaymentsError) || ['TIMEOUT', 'PROVIDER_UNAVAILABLE'].includes(error.code)
+        || (/reference/i.test(error.message) && /unique|duplicate|exist/i.test(error.message));
+      for (let attempt = 1; attempt <= (unknownOutcome ? 3 : 1); attempt++) {
+        if (unknownOutcome) await new Promise((resolve) => setTimeout(resolve, this.transferPollMs * attempt));
+        const landed = await provider.findTransfer(input.reference).catch(() => {
+          unknownOutcome = true;
+          return null;
+        });
+        if (landed) return sameTransfer(landed);
       }
+      if (!unknownOutcome) throw error;
       throw new PaymentsError('TIMEOUT', provider.name, `Transfer ${input.reference} outcome is unknown; check it with getTransfer`, {
         cause: error,
       });
@@ -146,7 +178,8 @@ export class PaymentsService {
   }
 
   /** Looks up a transfer by your reference. Returns null if the provider has no transfer with that reference. */
-  getTransfer(reference: string, provider?: ProviderName) {
+  async getTransfer(reference: string, provider?: ProviderName) {
+    assertReference(reference);
     return this.provider(provider).findTransfer(reference);
   }
 

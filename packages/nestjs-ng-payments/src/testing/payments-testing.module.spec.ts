@@ -79,7 +79,7 @@ describe('payments with the testing module', () => {
     const { reference } = await payments.initializePayment({ email: 'buyer@example.com', amount: 560050 });
     const webhook = signWebhook('PAYSTACK', { event: 'charge.success', data: { id: 1, reference, amount: 560050 } });
 
-    await webhooks.handle(webhook.rawBody, webhook.headers);
+    await expect(webhooks.handle(webhook.rawBody, webhook.headers)).rejects.toMatchObject({ status: 503 });
     expect(orders.paid).toHaveLength(0);
 
     fakes.paystack.completePayment(reference);

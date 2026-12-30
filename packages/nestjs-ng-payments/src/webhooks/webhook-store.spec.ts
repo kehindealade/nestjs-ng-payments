@@ -4,10 +4,12 @@ import { MemoryWebhookStore, RedisWebhookStore, WebhookStore } from './webhook-s
 
 async function claimsOnce(store: WebhookStore) {
   const key = `event_${randomUUID()}`;
-  expect(await store.claim(key, 60)).toBe(true);
-  expect(await store.claim(key, 60)).toBe(false);
+  expect(await store.claim(key, 60)).toBe('claimed');
+  expect(await store.claim(key, 60)).toBe('in_progress');
   await store.release(key);
-  expect(await store.claim(key, 60)).toBe(true);
+  expect(await store.claim(key, 60)).toBe('claimed');
+  await store.complete(key, 60);
+  expect(await store.claim(key, 60)).toBe('done');
 }
 
 describe('webhook stores', () => {
@@ -34,7 +36,7 @@ describe('webhook stores', () => {
       const store = new RedisWebhookStore(client);
       const key = `event_${randomUUID()}`;
       const results = await Promise.all(Array.from({ length: 20 }, () => store.claim(key, 60)));
-      expect(results.filter(Boolean)).toHaveLength(1);
+      expect(results.filter((claim) => claim === 'claimed')).toHaveLength(1);
     });
 
     it('expires claims after their ttl', async () => {
@@ -43,7 +45,7 @@ describe('webhook stores', () => {
       await store.claim(key, 1);
       expect(await client.ttl(`test:${key}`)).toBeGreaterThan(0);
       await new Promise((resolve) => setTimeout(resolve, 1500));
-      expect(await store.claim(key, 60)).toBe(true);
+      expect(await store.claim(key, 60)).toBe('claimed');
     });
   });
 });

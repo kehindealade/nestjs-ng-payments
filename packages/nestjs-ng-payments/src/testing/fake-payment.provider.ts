@@ -58,7 +58,7 @@ export class FakePaymentProvider implements PaymentProvider {
     const refunded = this.refunds.filter((item) => item.transactionReference === reference)
       .reduce((total, item) => total + item.amount, 0);
     const value = amount ?? payment.amount - refunded;
-    if (refunded + value > payment.amount) {
+    if (value <= 0 || refunded + value > payment.amount) {
       throw new PaymentsError('REQUEST_REJECTED', this.name, 'Refund amount exceeds transaction amount');
     }
     return this.run('refund', () => {
@@ -81,6 +81,9 @@ export class FakePaymentProvider implements PaymentProvider {
 
   async transfer(input: TransferInput & { currency: string }) {
     this.transferCalls++;
+    if (this.transfers.has(input.reference)) {
+      throw new PaymentsError('REQUEST_REJECTED', this.name, 'Transfer reference already exists');
+    }
     return this.run('transfer', () => {
       const transfer: Transfer = {
         provider: this.name, reference: input.reference, providerReference: `trf_${this.transfers.size + 1}`,

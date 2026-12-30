@@ -67,10 +67,11 @@ const refundStatuses: Record<string, RefundStatus> = {
 export class PaystackProvider implements PaymentProvider {
   readonly name = 'PAYSTACK' as const;
 
-  constructor(
-    private readonly secretKey: string,
-    private readonly timeoutMs: number,
-  ) {}
+  readonly #secretKey: string;
+
+  constructor(secretKey: string, private readonly timeoutMs: number) {
+    this.#secretKey = secretKey;
+  }
 
   async initializePayment(input: InitializePaymentInput & { reference: string; currency: string }) {
     const data = await this.call<{ authorization_url: string; reference: string }>('POST', '/transaction/initialize', {
@@ -192,7 +193,7 @@ export class PaystackProvider implements PaymentProvider {
 
   private raw<T, M>(method: 'GET' | 'POST', path: string, body?: unknown) {
     return request<{ data: T; meta: M }>({
-      provider: this.name, url: `https://api.paystack.co${path}`, secretKey: this.secretKey,
+      provider: this.name, url: `https://api.paystack.co${path}`, secretKey: this.#secretKey,
       method, body, timeoutMs: this.timeoutMs,
     });
   }

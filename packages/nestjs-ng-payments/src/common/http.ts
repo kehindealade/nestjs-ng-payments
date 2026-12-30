@@ -3,10 +3,10 @@ import { ProviderName } from '../payments.types';
 
 function errorCode(status: number, body: { code?: string; message?: string } | null): PaymentsErrorCode {
   if (status === 401) return 'INVALID_CREDENTIALS';
+  if (status >= 500) return 'PROVIDER_UNAVAILABLE';
   const text = `${body?.code ?? ''} ${body?.message ?? ''}`.replace(/_/g, ' ');
   if (status === 404 || /\bnot found\b|\bno\b.*\bfound\b/i.test(text)) return 'NOT_FOUND';
   if (status === 429) return 'RATE_LIMITED';
-  if (status >= 500) return 'PROVIDER_UNAVAILABLE';
   return 'REQUEST_REJECTED';
 }
 
@@ -53,16 +53,17 @@ export async function request<T>(options: {
     }
 
     const body = await response.json().catch(() => null);
-    if (response.ok && body?.status !== false && body?.status !== 'error') return body as T;
+    if (response.ok && body && body.status !== false && body.status !== 'error') return body as T;
 
-    if ((response.status === 429 || response.status >= 500) && attempt < attempts) {
+    const unreadable = response.ok && !body;
+    if ((unreadable || response.status === 429 || response.status >= 500) && attempt < attempts) {
       await wait(attempt, response.headers.get('retry-after'));
       continue;
     }
     throw new PaymentsError(
-      errorCode(response.status, body),
+      unreadable ? 'PROVIDER_UNAVAILABLE' : errorCode(response.status, body),
       options.provider,
-      body?.message ?? `${options.provider} returned ${response.status}`,
+      body?.message ?? `${options.provider} returned ${response.status}${unreadable ? ' with an unreadable body' : ''}`,
       { status: response.status, providerCode: body?.code, response: body },
     );
   }

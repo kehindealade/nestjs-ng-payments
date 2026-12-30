@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Inject, Injectable, OnModuleInit, UnauthorizedException,
+  BadRequestException, ConflictException, Inject, Injectable, OnModuleInit, ServiceUnavailableException, UnauthorizedException,
 } from '@nestjs/common';
 import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
 import { PAYMENT_EVENT_HANDLER } from './on-payment-event.decorator';
@@ -16,20 +16,26 @@ import { ProviderName } from '../payments.types';
 export class PaymentWebhooksService implements OnModuleInit {
   private readonly handlers: Array<{ types: Array<PaymentEventType | '*'>; run: (event: PaymentEvent) => unknown }> = [];
   private readonly store: WebhookStore;
+  readonly #options: PaymentsModuleOptions;
 
   constructor(
-    @Inject(PAYMENTS_OPTIONS) private readonly options: PaymentsModuleOptions,
+    @Inject(PAYMENTS_OPTIONS) options: PaymentsModuleOptions,
     private readonly payments: PaymentsService,
     private readonly discovery: DiscoveryService,
     private readonly scanner: MetadataScanner,
     private readonly reflector: Reflector,
   ) {
+    this.#options = options;
+    const hashes = [options, ...Object.values(options.accounts ?? {})].map((keys) => keys.flutterwave?.secretHash).filter(Boolean);
+    if (new Set(hashes).size !== hashes.length) {
+      throw new Error('Two accounts have the same Flutterwave secret hash, so their webhooks cannot be told apart');
+    }
     this.store = options.webhooks?.store ?? new MemoryWebhookStore();
   }
 
   onModuleInit(): void {
-    for (const wrapper of this.discovery.getProviders()) {
-      const instance = wrapper.instance;
+    const instances = new Set(this.discovery.getProviders().map((wrapper) => wrapper.instance));
+    for (const instance of instances) {
       if (!instance || typeof instance !== 'object') continue;
       for (const method of this.scanner.getAllMethodNames(Object.getPrototypeOf(instance))) {
         const types = this.reflector.get<Array<PaymentEventType | '*'>>(PAYMENT_EVENT_HANDLER, instance[method]);
@@ -40,17 +46,18 @@ export class PaymentWebhooksService implements OnModuleInit {
 
   /**
    * Handles one webhook request. Pass the raw body (create the app with `{ rawBody: true }`), the headers
-   * and the client IP. Throws 401 for a bad signature; rethrows handler errors so the provider retries.
+   * and the client IP. Throws 401 for a bad signature, 503 when the provider's API doesn't confirm the event yet and
+   * 409 while another call is handling it; rethrows handler errors. The provider retries all of these.
    */
   async handle(rawBody: Buffer | undefined, headers: Record<string, string | string[] | undefined>, ip?: string) {
     if (!rawBody) throw new Error('Raw body is missing: create the Nest app with { rawBody: true }');
-    const allowedIps = this.options.webhooks?.allowedIps;
+    const allowedIps = this.#options.webhooks?.allowedIps;
     if (allowedIps?.length && (!ip || !allowedIps.includes(ip))) throw new UnauthorizedException('Webhook rejected');
 
     const header = (name: string) => [headers[name]].flat()[0];
     const accounts = [
-      { id: null, keys: this.options },
-      ...Object.entries(this.options.accounts ?? {}).map(([id, keys]) => ({ id, keys })),
+      { id: null, keys: this.#options },
+      ...Object.entries(this.#options.accounts ?? {}).map(([id, keys]) => ({ id, keys })),
     ];
     let provider: ProviderName;
     let account: (typeof accounts)[number] | undefined;
@@ -78,24 +85,41 @@ export class PaymentWebhooksService implements OnModuleInit {
       event.key = `${account.id}:${event.key}`;
     }
 
-    if (this.options.webhooks?.verifyWithApi !== false && event.type.startsWith('charge.') && event.reference) {
+    const kind = event.type.split('.')[0];
+    const verify = this.#options.webhooks?.verifyWithApi !== false && (kind === 'charge' || kind === 'transfer');
+    if (verify && (typeof event.reference !== 'string' || !event.reference)) {
+      event.type = 'unhandled';
+    } else if (verify && event.reference) {
       const payments = account.id ? this.payments.forAccount(account.id) : this.payments;
-      const payment = await payments.verifyPayment(event.reference, provider);
-      event.payment = payment;
-      event.amount = payment.amount;
-      event.currency = payment.currency;
-      event.type = payment.status === 'SUCCEEDED' ? 'charge.succeeded' : payment.status === 'FAILED' ? 'charge.failed' : 'unhandled';
-    }
+      if (kind === 'charge') event.payment = await payments.verifyPayment(event.reference, provider);
+      else event.transfer = await payments.getTransfer(event.reference, provider);
 
-    if (!(await this.store.claim(event.key, 7 * 24 * 3600))) return { received: true, duplicate: true };
+      const record = event.payment ?? event.transfer;
+      const settled = record && ['SUCCEEDED', 'FAILED', 'REVERSED'].includes(record.status);
+      if (!record || (!settled && event.type !== 'charge.failed')) {
+        throw new ServiceUnavailableException(`${provider} has not confirmed this event yet`);
+      }
+      event.amount = record.amount;
+      event.currency = record.currency;
+      event.type = !settled || (kind === 'charge' && record.status === 'REVERSED')
+        ? 'unhandled'
+        : `${kind}.${record.status.toLowerCase()}` as PaymentEventType;
+    }
+    // flutterwave reuses one id while a payment moves from pending to failed or successful
+    if (provider === 'FLUTTERWAVE') event.key = `${event.key}:${event.type}`;
+
+    const claim = await this.store.claim(event.key, 300);
+    if (claim === 'done') return { received: true, duplicate: true };
+    if (claim === 'in_progress') throw new ConflictException('This event is already being handled');
     try {
       for (const handler of this.handlers) {
         if (handler.types.includes('*') || handler.types.includes(event.type)) await handler.run(event);
       }
     } catch (error) {
-      await this.store.release(event.key);
+      await this.store.release(event.key).catch(() => undefined);
       throw error;
     }
+    await this.store.complete(event.key, 7 * 24 * 3600);
     return { received: true, duplicate: false };
   }
 }
