@@ -2,7 +2,18 @@
   "name": "@kehindealade/nestjs-ng-payments",
   "version": "0.1.0",
   "description": "Paystack and Flutterwave for NestJS: payments, transfers, verified webhooks and NUBAN validation behind one API",
+  "author": "Kehinde Alade",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kehindealade/nestjs-ng-payments.git",
+    "directory": "packages/nestjs-ng-payments"
+  },
+  "homepage": "https://github.com/kehindealade/nestjs-ng-payments/tree/main/packages/nestjs-ng-payments#readme",
+  "bugs": "https://github.com/kehindealade/nestjs-ng-payments/issues",
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
@@ -38,6 +49,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "test": "jest",
+    "prepublishOnly": "npm run build && npm test",
     "test:sandbox": "jest --config ./test/jest-sandbox.json --runInBand"
   },
   "peerDependencies": {
