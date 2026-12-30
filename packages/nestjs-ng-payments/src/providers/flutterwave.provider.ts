@@ -53,10 +53,11 @@ const refundStatuses: Record<string, RefundStatus> = {
 export class FlutterwaveProvider implements PaymentProvider {
   readonly name = 'FLUTTERWAVE' as const;
 
-  constructor(
-    private readonly secretKey: string,
-    private readonly timeoutMs: number,
-  ) {}
+  readonly #secretKey: string;
+
+  constructor(secretKey: string, private readonly timeoutMs: number) {
+    this.#secretKey = secretKey;
+  }
 
   async initializePayment(input: InitializePaymentInput & { reference: string; currency: string }) {
     if (!input.callbackUrl) throw new Error('Flutterwave needs a callbackUrl to send the customer back to');
@@ -105,7 +106,7 @@ export class FlutterwaveProvider implements PaymentProvider {
       if (query.from) params.set('from', query.from.toISOString().slice(0, 10));
       if (query.to) params.set('to', query.to.toISOString().slice(0, 10));
       const response = await request<{ data: FlutterwaveTransaction[]; meta: { page_info: { total_pages: number } } }>({
-        provider: this.name, url: `https://api.flutterwave.com/v3/transactions?${params}`, secretKey: this.secretKey,
+        provider: this.name, url: `https://api.flutterwave.com/v3/transactions?${params}`, secretKey: this.#secretKey,
         method: 'GET', timeoutMs: this.timeoutMs,
       });
       for (const transaction of response.data) yield this.toPayment(transaction);
@@ -123,7 +124,8 @@ export class FlutterwaveProvider implements PaymentProvider {
 
   async findTransfer(reference: string) {
     const data = await this.call<FlutterwaveTransfer[]>('GET', `/transfers?${new URLSearchParams({ reference })}`);
-    return data.length ? this.toTransfer(data[0]) : null;
+    const match = data.find((transfer) => transfer.reference === reference);
+    return match ? this.toTransfer(match) : null;
   }
 
   async listBanks() {
@@ -174,7 +176,7 @@ export class FlutterwaveProvider implements PaymentProvider {
 
   private async call<T>(method: 'GET' | 'POST', path: string, body?: unknown) {
     const response = await request<{ data: T }>({
-      provider: this.name, url: `https://api.flutterwave.com/v3${path}`, secretKey: this.secretKey,
+      provider: this.name, url: `https://api.flutterwave.com/v3${path}`, secretKey: this.#secretKey,
       method, body, timeoutMs: this.timeoutMs,
     });
     return response.data;

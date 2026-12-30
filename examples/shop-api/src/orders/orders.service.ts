@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
-import { OnPaymentEvent, Payment, PaymentEvent, PaymentsService } from '@kehindealade/nestjs-ng-payments';
+import { OnPaymentEvent, Payment, PaymentEvent, PaymentsError, PaymentsService } from '@kehindealade/nestjs-ng-payments';
 import { Order } from './order';
 import { CreateOrderDto } from './dto/create-order.dto';
 
@@ -51,8 +51,11 @@ export class OrdersService {
   async refund(id: string) {
     const order = this.findOne(id);
     if (order.status !== 'PAID') throw new BadRequestException('Only paid orders can be refunded');
-    const refund = await this.payments.refund({ provider: order.provider, reference: order.reference });
     order.status = 'REFUNDED';
+    const refund = await this.payments.refund({ provider: order.provider, reference: order.reference }).catch((error) => {
+      if (error instanceof PaymentsError && error.code === 'REQUEST_REJECTED') order.status = 'PAID';
+      throw error;
+    });
     return { order, refund };
   }
 

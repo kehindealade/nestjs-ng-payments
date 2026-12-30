@@ -41,7 +41,7 @@ describe('shop orders (e2e, fake providers)', () => {
     expect(created.body).toMatchObject({ status: 'PENDING_PAYMENT', checkoutUrl: expect.stringContaining('fake.payments.test') });
     const { id, reference } = created.body;
 
-    await sendWebhook({ event: 'charge.success', data: { id: 1, reference, amount: 560050 } }).expect(200);
+    await sendWebhook({ event: 'charge.success', data: { id: 2, reference, amount: 560050 } }).expect(503);
     expect((await request(app.getHttpServer()).get(`/orders/${id}`)).body.status).toBe('PENDING_PAYMENT');
 
     fakes.paystack.completePayment(reference);
@@ -51,7 +51,10 @@ describe('shop orders (e2e, fake providers)', () => {
     expect(again.body).toEqual({ received: true, duplicate: true });
     expect((await request(app.getHttpServer()).get(`/orders/${id}`)).body.status).toBe('PAID');
 
-    const refunded = await request(app.getHttpServer()).post(`/orders/${id}/refund`).expect(201);
+    const refunds = await Promise.all([1, 2].map(() => request(app.getHttpServer()).post(`/orders/${id}/refund`)));
+    expect(refunds.map((response) => response.status).sort()).toEqual([201, 400]);
+    expect(fakes.paystack.refunds).toHaveLength(1);
+    const refunded = refunds.find((response) => response.status === 201)!;
     expect(refunded.body.order.status).toBe('REFUNDED');
     expect(refunded.body.refund).toMatchObject({ amount: 560050, status: 'PENDING' });
   });

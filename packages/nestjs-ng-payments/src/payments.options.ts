@@ -28,7 +28,7 @@ export interface PaymentsModuleOptions extends PaymentsAccountKeys {
   webhooks?: {
     /** Where handled event keys are kept. Defaults to in-memory; use RedisWebhookStore with several instances. */
     store?: WebhookStore;
-    /** Re-check charges with the provider's API before dispatching. Defaults to true. */
+    /** Re-check charges and transfers with the provider's API before dispatching. Defaults to true. */
     verifyWithApi?: boolean;
     /** Only accept webhooks from these IPs when set. */
     allowedIps?: string[];

@@ -22,4 +22,4 @@ export * from './webhooks/payment-event';
 export { toPaymentEvent } from './webhooks/events';
 export { verifyPaystackSignature, verifyFlutterwaveSignature } from './webhooks/signatures';
 export { MemoryWebhookStore, RedisWebhookStore } from './webhooks/webhook-store';
-export type { WebhookStore } from './webhooks/webhook-store';
+export type { WebhookClaim, WebhookStore } from './webhooks/webhook-store';

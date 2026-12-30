@@ -1,7 +1,8 @@
 /** Converts a naira amount such as `"5,600.50"` or `5600.5` to integer kobo without floating point maths. */
 export function toKobo(naira: string | number) {
-  const cleaned = String(naira).replace(/[,\s₦]/g, '');
-  if (!/^-?\d+(\.\d{1,2})?$/.test(cleaned)) throw new Error(`Invalid naira amount: ${naira}`);
+  const text = String(naira).replace('₦', '').trim();
+  if (!/^-?(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(text)) throw new Error(`Invalid naira amount: ${naira}`);
+  const cleaned = text.replace(/,/g, '');
   const [whole, fraction = ''] = cleaned.replace('-', '').split('.');
   const kobo = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
   if (!Number.isSafeInteger(kobo)) throw new Error(`Amount is too large: ${naira}`);

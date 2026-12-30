@@ -9,13 +9,13 @@ export type PaymentsErrorCode =
   | 'PROVIDER_UNAVAILABLE'
   | 'TIMEOUT';
 
-/** Thrown for every failed provider call. Never contains your secret key. */
+/** Thrown for every failed provider call. Never contains your secret key. `details.reference` is set on failed card charges. */
 export class PaymentsError extends Error {
   constructor(
     readonly code: PaymentsErrorCode,
     readonly provider: ProviderName,
     message: string,
-    readonly details: { status?: number; providerCode?: string; response?: unknown; cause?: unknown } = {},
+    readonly details: { status?: number; providerCode?: string; response?: unknown; cause?: unknown; reference?: string } = {},
   ) {
     super(message, { cause: details.cause });
     this.name = 'PaymentsError';
